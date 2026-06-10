@@ -1,0 +1,117 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { exchangeCodeForToken, getXMe, getXOAuthConfig } from "../../../../lib/x/oauth";
+import { encodeXSession, getXSessionCookieName, decodeXSession } from "../../../../lib/x/session";
+import { upsertUserAndXAccount } from "../../../../lib/x/account-store";
+
+const X_STATE_COOKIE = "x_oauth_state";
+const X_VERIFIER_COOKIE = "x_oauth_verifier";
+const X_REDIRECT_URI_COOKIE = "x_oauth_redirect_uri";
+
+function clearPkceCookies(response: NextResponse) {
+  response.cookies.set({
+    name: X_STATE_COOKIE,
+    value: "",
+    maxAge: 0,
+    path: "/",
+  });
+  response.cookies.set({
+    name: X_VERIFIER_COOKIE,
+    value: "",
+    maxAge: 0,
+    path: "/",
+  });
+  response.cookies.set({
+    name: X_REDIRECT_URI_COOKIE,
+    value: "",
+    maxAge: 0,
+    path: "/",
+  });
+}
+
+function redirectWithError(request: NextRequest, error: string) {
+  const url = new URL(`/login?error=${encodeURIComponent(error)}`, request.url);
+  const response = NextResponse.redirect(url);
+  clearPkceCookies(response);
+  return response;
+}
+
+export async function GET(request: NextRequest) {
+  const config = getXOAuthConfig();
+  if (!config) {
+    return redirectWithError(request, "x_config_missing");
+  }
+
+  const code = request.nextUrl.searchParams.get("code");
+  const state = request.nextUrl.searchParams.get("state");
+  const error = request.nextUrl.searchParams.get("error");
+
+  if (error) {
+    return redirectWithError(request, `x_oauth_${error}`);
+  }
+
+  if (!code || !state) {
+    return redirectWithError(request, "x_oauth_missing_params");
+  }
+
+  const expectedState = request.cookies.get(X_STATE_COOKIE)?.value;
+  const codeVerifier = request.cookies.get(X_VERIFIER_COOKIE)?.value;
+  const redirectUriFromCookie = request.cookies.get(X_REDIRECT_URI_COOKIE)?.value;
+
+  if (!expectedState || !codeVerifier || state !== expectedState) {
+    return redirectWithError(request, "x_oauth_state_mismatch");
+  }
+
+  try {
+    const token = await exchangeCodeForToken({
+      code,
+      codeVerifier,
+      clientId: config.clientId,
+      clientSecret: config.clientSecret,
+      redirectUri: redirectUriFromCookie ?? config.redirectUri,
+    });
+
+    const me = await getXMe(token.access_token);
+    
+    // Check if user is already logged in (connecting another account)
+    const existingSession = decodeXSession(request.cookies.get(getXSessionCookieName())?.value);
+    
+    const userId = await upsertUserAndXAccount({
+      xUserId: me.id,
+      username: me.username,
+      displayName: me.name,
+      profileImage: me.profile_image_url,
+      accessToken: token.access_token,
+      refreshToken: token.refresh_token,
+      scope: token.scope,
+      existingUserId: existingSession?.userId, // Pass existing user ID if available
+    });
+
+    const xSessionCookie = encodeXSession({
+      id: me.id,
+      userId,
+      username: me.username,
+      name: me.name,
+      profileImageUrl: me.profile_image_url,
+    });
+
+
+    const response = NextResponse.redirect(new URL("/dashboard", request.url));
+    const secureCookie = process.env.NODE_ENV === "production";
+    clearPkceCookies(response);
+    response.cookies.set({
+      name: getXSessionCookieName(),
+      value: xSessionCookie,
+      httpOnly: true,
+      secure: secureCookie,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+
+    return response;
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : "unknown";
+    console.error("OAuth callback error:", errorMsg);
+    return redirectWithError(request, `x_oauth_failed: ${encodeURIComponent(errorMsg)}`);
+  }
+}
