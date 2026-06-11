@@ -56,7 +56,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       <div className="flex min-h-screen bg-black">
         <Sidebar />
         <main className="ml-64 flex-1 flex flex-col">
-          <TopNav user={user} xUsername={xSession?.username} />
+          <TopNav user={user} xUsername={auth?.username} />
           <div className="mt-20 flex-1 flex items-center justify-center">
             <div className="text-center">
               <p className="text-gray-400">Campaign not found</p>
@@ -114,7 +114,7 @@ export default async function CampaignDetailPage({ params }: { params: Promise<{
       <Sidebar />
 
       <main className="ml-64 flex-1 flex flex-col">
-        <TopNav user={user} xUsername={xSession?.username} />
+        <TopNav user={user} xUsername={auth?.username} />
 
         <div className="mt-20 flex-1 overflow-auto">
           <div className="p-8 space-y-8">

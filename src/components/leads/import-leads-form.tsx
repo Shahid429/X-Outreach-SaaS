@@ -34,7 +34,7 @@ export function ImportLeadsForm({ onSuccess }: ImportLeadsFormProps) {
       }
 
       const data = await res.json();
-      setImportedCount(data.imported || 0);
+      setImportedCount(data.imported ?? data.count ?? 0);
       setCsvText("");
       setSuccess(true);
       onSuccess?.(data.imported || 0);
@@ -53,15 +53,13 @@ export function ImportLeadsForm({ onSuccess }: ImportLeadsFormProps) {
         <textarea
           value={csvText}
           onChange={(e) => setCsvText(e.target.value)}
-          placeholder={`username,display_name
-@founder1,John Founder
-founder2,Jane Builder`}
+          placeholder={`https://x.com/username1,\nhttps://x.com/username2,\nhttps://x.com/username3`}
           rows={6}
           className="mt-2 w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 font-mono text-xs text-white outline-none focus:border-emerald-400"
           disabled={isLoading}
         />
         <p className="mt-1 text-xs text-slate-400">
-          CSV with columns: username, display_name. Usernames are auto-resolved from X.
+          Paste X profile URLs separated by commas or newlines. Also accepts @username or plain username.
         </p>
       </div>
 

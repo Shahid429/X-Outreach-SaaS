@@ -26,87 +26,79 @@ export async function GET(
       return Response.json({ error: "Campaign not found" }, { status: 404 });
     }
 
-    // Fetch all leads for campaign
+    // Fetch all leads for campaign including resolution data
     const { data: leads, error: leadsError } = await admin
       .from("leads")
-      .select("id,username,display_name")
+      .select("id,username,display_name,x_user_id,status,failure_reason")
       .eq("campaign_id", id)
       .order("created_at", { ascending: false });
 
     if (leadsError) {
-      return Response.json(
-        { error: "Failed to fetch leads" },
-        { status: 500 }
-      );
+      return Response.json({ error: "Failed to fetch leads", details: leadsError.message }, { status: 500 });
     }
 
     if (!leads || leads.length === 0) {
       return Response.json({ leads: [] });
     }
 
-    // Fetch messages for all leads
     const leadIds = leads.map((l: any) => l.id);
-    const { data: messages, error: messagesError } = await admin
-      .from("messages")
-      .select("lead_id,status,sent_at,error")
-      .eq("campaign_id", id)
-      .in("lead_id", leadIds);
 
-    if (messagesError) {
-      return Response.json(
-        { error: "Failed to fetch messages" },
-        { status: 500 }
-      );
-    }
+    // Fetch messages, conversations, and jobs in parallel
+    const [messagesRes, conversationsRes, jobsRes] = await Promise.all([
+      admin.from("messages").select("lead_id,status,sent_at,error").eq("campaign_id", id).in("lead_id", leadIds),
+      admin.from("conversations").select("lead_id").eq("campaign_id", id).in("lead_id", leadIds),
+      admin.from("jobs").select("lead_id,status,attempts,error").eq("campaign_id", id).in("lead_id", leadIds),
+    ]);
 
-    // Fetch conversations (replies)
-    const { data: conversations, error: convsError } = await admin
-      .from("conversations")
-      .select("lead_id")
-      .eq("campaign_id", id)
-      .in("lead_id", leadIds);
-
-    if (convsError) {
-      return Response.json(
-        { error: "Failed to fetch conversations" },
-        { status: 500 }
-      );
-    }
-
-    // Create lookup maps
+    // Build lookup maps
     const messageMap = new Map<string, any>();
-    (messages || []).forEach((msg: any) => {
+    (messagesRes.data || []).forEach((msg: any) => {
       if (!messageMap.has(msg.lead_id)) {
-        messageMap.set(msg.lead_id, {
-          status: msg.status,
-          sent_at: msg.sent_at,
-          error: msg.error,
-        });
+        messageMap.set(msg.lead_id, msg);
       }
     });
 
-    const replySet = new Set((conversations || []).map((c: any) => c.lead_id));
+    const replySet = new Set((conversationsRes.data || []).map((c: any) => c.lead_id));
 
-    // Transform leads with message status
+    const jobMap = new Map<string, any>();
+    (jobsRes.data || []).forEach((j: any) => jobMap.set(j.lead_id, j));
+
+    // Transform leads with full status information
     const result = leads.map((lead: any) => {
       const message = messageMap.get(lead.id);
+      const job = jobMap.get(lead.id);
+
+      // Priority: message status > unresolved > job status > pending
+      let displayStatus: string;
+      if (message) {
+        displayStatus = message.status;
+      } else if (!lead.x_user_id) {
+        displayStatus = "unresolved";
+      } else if (job) {
+        displayStatus = job.status;
+      } else {
+        displayStatus = "pending";
+      }
+
       return {
         lead_id: lead.id,
         username: lead.username,
         display_name: lead.display_name || lead.username,
         x_url: `https://x.com/${lead.username}`,
-        message_status: message?.status || "pending",
-        sent_at: message?.sent_at,
-        error: message?.error,
+        lead_status: lead.status,
+        failure_reason: lead.failure_reason,
+        x_user_id: lead.x_user_id,
+        message_status: displayStatus,
+        sent_at: message?.sent_at ?? null,
+        error: message?.error ?? job?.error ?? lead.failure_reason ?? null,
         has_reply: replySet.has(lead.id),
+        job_attempts: job?.attempts ?? 0,
       };
     });
 
     return Response.json({ leads: result });
   } catch (err) {
-    return Response.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+    console.error(`[GET /api/campaigns/${id}/leads] Error:`, err);
+    return Response.json({ error: "Internal server error" }, { status: 500 });
   }
 }

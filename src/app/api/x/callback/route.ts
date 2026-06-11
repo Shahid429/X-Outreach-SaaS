@@ -75,6 +75,13 @@ export async function GET(request: NextRequest) {
     // Check if user is already logged in (connecting another account)
     const existingSession = decodeXSession(request.cookies.get(getXSessionCookieName())?.value);
     
+    console.log("[OAuth Callback] X user info:", {
+      xUserId: me.id,
+      username: me.username,
+      displayName: me.name,
+      existingSession: existingSession ? { userId: existingSession.userId, username: existingSession.username } : null,
+    });
+    
     const userId = await upsertUserAndXAccount({
       xUserId: me.id,
       username: me.username,

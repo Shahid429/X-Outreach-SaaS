@@ -49,10 +49,19 @@ export default function CampaignsPage() {
       const res = await fetch(`/api/campaigns/${campaignId}/start`, {
         method: "POST",
       });
-      if (!res.ok) throw new Error("Failed to start campaign");
+      
+      const data = await res.json();
+      
+      if (!res.ok) {
+        const errorMsg = data.details ? `${data.error}: ${data.details}` : data.error;
+        throw new Error(errorMsg || "Failed to start campaign");
+      }
+      
       await fetchCampaigns();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to start campaign");
+      const message = err instanceof Error ? err.message : "Failed to start campaign";
+      alert(message);
+      console.error("Campaign start error:", message);
     } finally {
       setActionLoading(null);
     }

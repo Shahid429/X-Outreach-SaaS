@@ -69,8 +69,8 @@ export async function POST(request: Request) {
                        (csvText.includes("http") && csvText.includes("://"));
     
     if (isUrlFormat) {
-      // Parse as comma-separated URLs
-      const urls = csvText.split(",").map(s => s.trim()).filter(s => s);
+      // Parse as comma or newline-separated URLs
+      const urls = csvText.split(/[,\n]/).map(s => s.trim()).filter(s => s);
       
       for (const url of urls) {
         const username = extractUsernameFromUrl(url);
@@ -157,5 +157,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return Response.json({ count: results.length, leads: results }, { status: 201 });
+  return Response.json({ imported: results.length, count: results.length, leads: results }, { status: 201 });
 }

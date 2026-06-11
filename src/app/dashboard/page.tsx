@@ -129,7 +129,7 @@ export default async function DashboardPage() {
       <Sidebar />
       
       <main className="ml-64 flex-1 flex flex-col">
-        <TopNav user={user} xUsername={xSession?.username} />
+        <TopNav user={user} xUsername={auth?.username} />
         
         <div className="mt-20 flex-1 overflow-auto">
           <div className="p-8 space-y-8">
