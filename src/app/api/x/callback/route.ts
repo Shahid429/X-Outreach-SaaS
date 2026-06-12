@@ -93,16 +93,22 @@ export async function GET(request: NextRequest) {
       existingUserId: existingSession?.userId, // Pass existing user ID if available
     });
 
+    // When adding a second account, keep session pointing to the primary account
+    // so getXAuthContext continues to work for all API calls
+    const sessionXId = existingSession ? existingSession.id : me.id;
+    const sessionUsername = existingSession ? existingSession.username : me.username;
+    const sessionName = existingSession ? (existingSession.name ?? existingSession.username) : me.name;
+    const sessionProfileImage = existingSession ? existingSession.profileImageUrl : me.profile_image_url;
+
     const xSessionCookie = encodeXSession({
-      id: me.id,
+      id: sessionXId,
       userId,
-      username: me.username,
-      name: me.name,
-      profileImageUrl: me.profile_image_url,
+      username: sessionUsername,
+      name: sessionName,
+      profileImageUrl: sessionProfileImage,
     });
 
-
-    const response = NextResponse.redirect(new URL("/dashboard", request.url));
+    const response = NextResponse.redirect(new URL("/dashboard/accounts", request.url));
     const secureCookie = process.env.NODE_ENV === "production";
     clearPkceCookies(response);
     response.cookies.set({

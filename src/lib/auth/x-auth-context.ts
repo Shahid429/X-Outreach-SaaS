@@ -16,6 +16,27 @@ export async function getXAuthContext(): Promise<XAuthContext | null> {
     return null;
   }
 
+  // If session has userId, use it directly (avoids 401 when secondary accounts are connected)
+  if (session.userId) {
+    const admin = getAdminClient();
+    const { data, error } = await admin
+      .from("users")
+      .select("id,x_user_id,username")
+      .eq("id", session.userId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return null;
+    }
+
+    return {
+      userId: data.id,
+      xUserId: data.x_user_id,
+      username: data.username,
+    };
+  }
+
+  // Fallback: look up by x_user_id (legacy sessions without userId)
   const admin = getAdminClient();
   const { data, error } = await admin
     .from("users")
