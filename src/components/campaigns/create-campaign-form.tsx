@@ -230,7 +230,7 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
         <p className="mt-1.5 text-xs text-gray-400">
           {campaignType === "template"
             ? "Format: username,display_name,x_url (1 row per lead)"
-            : "Format: username,custom_SMS (1 row per lead, max 280 chars per message)"}
+            : "Format: username,custom_SMS (1 row per lead, max 5000 chars per message)"}
         </p>
       </div>
 

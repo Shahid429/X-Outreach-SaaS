@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       errors.push(`Row ${i + 1}: custom_SMS is required (tried: custom_SMS, custom_sms, Custom SMS, custom message)`);
       continue;
     }
-    if (customSms.length > 280) {
+    if (customSms.length > 5000) {
       errors.push(`Row ${i + 1}: custom_SMS must be 280 characters or less (got ${customSms.length})`);
       continue;
     }
