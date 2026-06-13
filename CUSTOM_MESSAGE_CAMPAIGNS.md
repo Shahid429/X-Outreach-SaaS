@@ -7,7 +7,7 @@ Added support for **Custom Message Campaigns** alongside existing **Template Cam
 
 ### 1. **Database Schema** (supabase/COMPLETE_SCHEMA.sql)
 - Added `campaign_type` column to `campaigns` table: `'template' | 'custom_message'`
-- Added `custom_sms` column to `leads` table: stores per-recipient custom message (max 280 chars)
+- Added `custom_sms` column to `leads` table: stores per-recipient custom message (max 500 chars)
 
 ### 2. **API Endpoints**
 
