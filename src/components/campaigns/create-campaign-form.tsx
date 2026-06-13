@@ -103,9 +103,8 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
         throw new Error(body.error ?? "Failed to import leads");
       }
 
-        const importData = await importRes.json();
-        setImportedCount(importData.count ?? 0);
-      }
+      const importData = await importRes.json();
+      setImportedCount(importData.count ?? 0);
 
       setName("");
       setMessageTemplate("");
