@@ -37,6 +37,7 @@ export async function POST(request: Request) {
 
     const body = (await request.json()) as {
       name?: string;
+      campaignType?: string;
       messageTemplate?: string;
       senderAccountId?: string | null;
       scheduleAt?: string | null;
@@ -46,18 +47,24 @@ export async function POST(request: Request) {
       return Response.json({ error: "name is required" }, { status: 400 });
     }
 
+    const campaignType = (body.campaignType || "template") as "template" | "custom_message";
+    if (!["template", "custom_message"].includes(campaignType)) {
+      return Response.json({ error: "invalid campaignType" }, { status: 400 });
+    }
+
     const admin = getAdminClient();
     const { data, error } = await admin
       .from("campaigns")
       .insert({
         user_id: auth.userId,
         name: body.name.trim(),
-        message_template: body.messageTemplate?.trim() || "",
+        campaign_type: campaignType,
+        message_template: campaignType === "template" ? (body.messageTemplate?.trim() || "") : "",
         status: "draft",
         sender_account_id: body.senderAccountId ?? null,
         schedule_at: body.scheduleAt ?? null,
       })
-      .select("id,name,status,sender_account_id,schedule_at,created_at")
+      .select("id,name,campaign_type,status,sender_account_id,schedule_at,created_at")
       .single();
 
     if (error) {

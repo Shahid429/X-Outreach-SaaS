@@ -42,7 +42,7 @@ export async function processCampaignJobs(campaignId: string, userId: string): P
     // Re-fetch campaign status on every iteration to detect pause
     const { data: campaign } = await admin
       .from("campaigns")
-      .select("id,message_template,status,sender_account_id")
+      .select("id,message_template,campaign_type,status,sender_account_id")
       .eq("id", campaignId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -91,7 +91,7 @@ export async function processCampaignJobs(campaignId: string, userId: string): P
       const [{ data: lead }, { data: senderAccount }] = await Promise.all([
         admin
           .from("leads")
-          .select("id,username,display_name,x_user_id")
+          .select("id,username,display_name,x_user_id,custom_sms")
           .eq("id", job.lead_id)
           .maybeSingle(),
         admin
@@ -137,10 +137,22 @@ export async function processCampaignJobs(campaignId: string, userId: string): P
       }
 
       const accessToken = decryptToken(senderAccount.access_token_enc);
-      const messageText = renderTemplate(campaign.message_template, {
-        username: lead.username,
-        display_name: lead.display_name,
-      });
+      
+      // Use custom_sms if campaign is custom_message type, otherwise use template
+      const messageText = campaign.campaign_type === "custom_message"
+        ? (lead.custom_sms || "")
+        : renderTemplate(campaign.message_template, {
+            username: lead.username,
+            display_name: lead.display_name,
+          });
+      
+      if (!messageText) {
+        await admin
+          .from("jobs")
+          .update({ status: "failed", error: "no_message_text", updated_at: new Date().toISOString() })
+          .eq("id", job.id);
+        continue;
+      }
 
       console.log(`[processor] Sending DM to @${lead.username} (${lead.x_user_id})`);
       const dm = await sendDm(lead.x_user_id, messageText, accessToken);

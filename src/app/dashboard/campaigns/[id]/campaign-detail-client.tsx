@@ -10,6 +10,7 @@ type LeadWithMessage = {
   lead_status: string;
   failure_reason: string | null;
   x_user_id: string | null;
+  custom_sms: string | null;
   message_status: string;
   sent_at: string | null;
   error: string | null;
@@ -125,6 +126,7 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
               <thead>
                 <tr className="border-b border-white/10 bg-white/5">
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Username</th>
+                  <th className="px-4 py-3 text-left font-medium text-gray-300">Message</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Status</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Sent At</th>
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Reply</th>
@@ -144,6 +146,11 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
                         @{lead.username}
                       </a>
                       <p className="text-xs text-slate-500">{lead.display_name}</p>
+                    </td>
+                    <td className="px-4 py-3 max-w-xs">
+                      <p className="text-xs text-gray-300 line-clamp-2" title={lead.custom_sms || ""}>
+                        {lead.custom_sms || "—"}
+                      </p>
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={lead.message_status} />

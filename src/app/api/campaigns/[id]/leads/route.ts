@@ -29,7 +29,7 @@ export async function GET(
     // Fetch all leads for campaign including resolution data
     const { data: leads, error: leadsError } = await admin
       .from("leads")
-      .select("id,username,display_name,x_user_id,status,failure_reason")
+      .select("id,username,display_name,x_user_id,custom_sms,status,failure_reason")
       .eq("campaign_id", id)
       .order("created_at", { ascending: false });
 
@@ -88,6 +88,7 @@ export async function GET(
         lead_status: lead.status,
         failure_reason: lead.failure_reason,
         x_user_id: lead.x_user_id,
+        custom_sms: lead.custom_sms || null,
         message_status: displayStatus,
         sent_at: message?.sent_at ?? null,
         error: message?.error ?? job?.error ?? lead.failure_reason ?? null,

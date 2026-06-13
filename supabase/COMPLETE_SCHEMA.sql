@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS campaigns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name text NOT NULL,
+  campaign_type text NOT NULL DEFAULT 'template' CHECK (campaign_type IN ('template', 'custom_message')),
   message_template text NOT NULL DEFAULT '',
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'queued', 'running', 'paused', 'completed', 'failed')),
   sender_account_id uuid REFERENCES x_accounts(id) ON DELETE SET NULL,
@@ -75,6 +76,7 @@ CREATE TABLE IF NOT EXISTS leads (
   username text NOT NULL,
   x_user_id text,
   display_name text,
+  custom_sms text,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'failed')),
   failure_reason text,
   created_at timestamptz NOT NULL DEFAULT now()
