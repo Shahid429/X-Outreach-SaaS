@@ -100,7 +100,12 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
 
       if (!importRes.ok) {
         const body = await importRes.json();
-        throw new Error(body.error ?? "Failed to import leads");
+        const errorMsg = body.error || "Failed to import leads";
+        const details = body.details ? `\n${body.details}` : "";
+        const validationErrors = body.validation_errors?.length > 0 
+          ? `\n\nValidation errors:\n${body.validation_errors.slice(0, 3).join("\n")}${body.validation_errors.length > 3 ? `\n... and ${body.validation_errors.length - 3} more` : ""}`
+          : "";
+        throw new Error(errorMsg + details + validationErrors);
       }
 
       const importData = await importRes.json();

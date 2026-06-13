@@ -58,8 +58,23 @@ export async function POST(request: Request) {
 
   for (let i = 0; i < parsed.data.length; i++) {
     const row = parsed.data[i] as Record<string, any>;
+    
+    // Normalize and extract username
     const username = (row.username || "").replace(/^@/, "").trim();
-    const customSms = (row.custom_SMS || row.custom_sms || "").trim();
+    
+    // Find custom message column - try multiple variations
+    let customSms = "";
+    if (row.custom_SMS) customSms = (row.custom_SMS || "").trim();
+    else if (row.custom_sms) customSms = (row.custom_sms || "").trim();
+    else if (row["Custom SMS"]) customSms = (row["Custom SMS"] || "").trim();
+    else if (row["custom message"]) customSms = (row["custom message"] || "").trim();
+    else {
+      // Try to find any column with "custom" or "sms" in the name
+      const customKey = Object.keys(row).find(
+        k => k.toLowerCase().includes("custom") || k.toLowerCase().includes("sms")
+      );
+      if (customKey) customSms = (row[customKey] || "").trim();
+    }
 
     // Validate
     if (!username) {
@@ -67,7 +82,7 @@ export async function POST(request: Request) {
       continue;
     }
     if (!customSms) {
-      errors.push(`Row ${i + 1}: custom_SMS is required`);
+      errors.push(`Row ${i + 1}: custom_SMS is required (tried: custom_SMS, custom_sms, Custom SMS, custom message)`);
       continue;
     }
     if (customSms.length > 280) {
@@ -109,6 +124,7 @@ export async function POST(request: Request) {
     return Response.json({
       error: "All rows failed validation",
       validation_errors: errors,
+      details: "Make sure your CSV has 'username' and 'custom_SMS' columns. Example: username,custom_SMS"
     }, { status: 400 });
   }
 
@@ -117,5 +133,6 @@ export async function POST(request: Request) {
     count: results.length,
     leads: results,
     validation_errors: errors.length > 0 ? errors : undefined,
+    summary: `${results.length} rows imported${errors.length > 0 ? `, ${errors.length} rows failed` : ""}`
   }, { status: 201 });
 }
