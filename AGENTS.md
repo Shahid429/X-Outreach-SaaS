@@ -1,4 +1,4 @@
-
+> Note: this is the original product spec/PRD, kept for historical reference. The codebase has since evolved (see [CLAUDE.md](CLAUDE.md) and [docs/project-analysis/](docs/project-analysis/) for the current-state source of truth) — several items here (email/password + Google login, Stripe billing, admin dashboard, reply tracking, `node-twitter-api-v2`) were never built or were deliberately removed.
 
 X Outreach SaaS - Product Requirements Document
 

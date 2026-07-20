@@ -1,14 +1,16 @@
 import crypto from "node:crypto";
 
 function getKey() {
-  const secret =
-    process.env.TOKEN_ENCRYPTION_KEY ??
-    process.env.APP_SESSION_SECRET ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY ??
-    process.env.X_CLIENT_SECRET;
+  // Required explicitly - no fallback to other secrets. Token-at-rest encryption
+  // and session signing (see session.ts) are logically distinct security purposes;
+  // deriving both from the same underlying secret would mean compromising one
+  // compromises the other.
+  const secret = process.env.TOKEN_ENCRYPTION_KEY;
 
   if (!secret) {
-    throw new Error("Token encryption key is not configured.");
+    throw new Error(
+      "TOKEN_ENCRYPTION_KEY is not configured. Generate one with `openssl rand -hex 32` and set it as an env var.",
+    );
   }
 
   return crypto.createHash("sha256").update(secret).digest();

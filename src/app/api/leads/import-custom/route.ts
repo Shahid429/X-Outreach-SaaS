@@ -3,77 +3,75 @@ import { getXAuthContext } from "../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../lib/db/admin";
 import { resolveLeadByUsername } from "../../../../lib/leads/resolve";
 import { getPrimarySenderAccount } from "../../../../lib/x/account-store";
+import { RATE_LIMITS, rateLimitResponse } from "../../../../lib/security/rate-limit";
+import { importCustomLeadsSchema } from "../../../../lib/validation/leads";
+import { apiError, UNAUTHORIZED, validationErrorResponse } from "../../../../lib/http/api-error";
 
-type ImportBody = {
-  csvText?: string;
-  campaignId?: string;
-};
-
-function extractUsernameFromUrl(input: string): string | null {
-  if (!input) return null;
-  const trimmed = input.trim();
-  
-  if (trimmed.startsWith("https://x.com/") || trimmed.startsWith("http://x.com/")) {
-    return trimmed.split("/").pop() || null;
-  }
-  if (trimmed.startsWith("x.com/")) {
-    return trimmed.replace("x.com/", "").trim() || null;
-  }
-  if (trimmed.startsWith("@")) {
-    return trimmed.slice(1);
-  }
-  if (!trimmed.includes(" ") && !trimmed.includes("/")) {
-    return trimmed;
-  }
-  return null;
-}
+// Bounds a single import request's execution time - each row triggers one live
+// X API lookup, sequentially.
+const MAX_ROWS = 200;
 
 export async function POST(request: Request) {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
+
+  const rateLimited = await rateLimitResponse(
+    `leads:import:${auth.userId}`,
+    RATE_LIMITS.CSV_IMPORT.limit,
+    RATE_LIMITS.CSV_IMPORT.windowSeconds,
+  );
+  if (rateLimited) return rateLimited;
 
   const sender = await getPrimarySenderAccount(auth.userId);
   if (!sender) {
-    return Response.json({ error: "no_sender_account" }, { status: 400 });
+    return apiError("No X account connected. Connect one first.", 400, "no_sender_account");
   }
 
-  const body = (await request.json()) as ImportBody;
-  
-  if (!body.csvText?.trim()) {
-    return Response.json({ error: "CSV text is required" }, { status: 400 });
+  const parsedBody = importCustomLeadsSchema.safeParse(await request.json());
+  if (!parsedBody.success) {
+    return validationErrorResponse(parsedBody.error);
   }
+  const body = parsedBody.data;
 
   // Parse CSV
   const parsed = Papa.parse(body.csvText.trim(), { header: true, skipEmptyLines: true });
-  
+
   if (!Array.isArray(parsed.data) || parsed.data.length === 0) {
-    return Response.json({ error: "No valid rows in CSV" }, { status: 400 });
+    return apiError("No valid rows in CSV", 400, "no_leads_found");
+  }
+
+  if (parsed.data.length > MAX_ROWS) {
+    return apiError(
+      `Too many rows (${parsed.data.length}). Import at most ${MAX_ROWS} leads per request.`,
+      400,
+      "too_many_rows",
+    );
   }
 
   const results: Array<Record<string, unknown>> = [];
   const errors: string[] = [];
   const admin = getAdminClient();
 
+  // Only these exact header spellings are accepted for the per-lead message column -
+  // a fuzzy "contains custom or sms" fallback used to risk silently picking the wrong
+  // column on unexpected CSV shapes (e.g. a column literally named "sms_opt_out").
+  const CUSTOM_MESSAGE_HEADERS = ["custom_SMS", "custom_sms", "Custom SMS", "custom message"] as const;
+
   for (let i = 0; i < parsed.data.length; i++) {
-    const row = parsed.data[i] as Record<string, any>;
-    
+    const row = parsed.data[i] as Record<string, string>;
+
     // Normalize and extract username
     const username = (row.username || "").replace(/^@/, "").trim();
-    
-    // Find custom message column - try multiple variations
+
+    // Find custom message column - only exact accepted header spellings
     let customSms = "";
-    if (row.custom_SMS) customSms = (row.custom_SMS || "").trim();
-    else if (row.custom_sms) customSms = (row.custom_sms || "").trim();
-    else if (row["Custom SMS"]) customSms = (row["Custom SMS"] || "").trim();
-    else if (row["custom message"]) customSms = (row["custom message"] || "").trim();
-    else {
-      // Try to find any column with "custom" or "sms" in the name
-      const customKey = Object.keys(row).find(
-        k => k.toLowerCase().includes("custom") || k.toLowerCase().includes("sms")
-      );
-      if (customKey) customSms = (row[customKey] || "").trim();
+    for (const header of CUSTOM_MESSAGE_HEADERS) {
+      if (row[header]) {
+        customSms = row[header].trim();
+        break;
+      }
     }
 
     // Validate
@@ -82,7 +80,7 @@ export async function POST(request: Request) {
       continue;
     }
     if (!customSms) {
-      errors.push(`Row ${i + 1}: custom_SMS is required (tried: custom_SMS, custom_sms, Custom SMS, custom message)`);
+      errors.push(`Row ${i + 1}: custom_SMS is required (accepted headers: ${CUSTOM_MESSAGE_HEADERS.join(", ")})`);
       continue;
     }
     if (customSms.length > 500) {

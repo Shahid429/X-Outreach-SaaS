@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ExternalLink } from "lucide-react";
+import { useToast } from "../../../../components/ui/toast";
+import { leadStatusLabel, leadStatusStyle } from "../../../../lib/campaign/status-labels";
 
 type LeadWithMessage = {
   lead_id: string;
@@ -14,7 +17,6 @@ type LeadWithMessage = {
   message_status: string;
   sent_at: string | null;
   error: string | null;
-  has_reply: boolean;
   job_attempts: number;
 };
 
@@ -22,29 +24,30 @@ type CampaignDetailClientProps = {
   campaignId: string;
 };
 
+type SortColumn = "username" | "message_status" | "sent_at";
+type SortDirection = "asc" | "desc";
+
 function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    sent: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-    failed: "bg-red-500/20 text-red-300 border-red-500/30",
-    blocked: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-    processing: "bg-blue-500/20 text-blue-300 border-blue-500/30 animate-pulse",
-    pending: "bg-slate-500/20 text-slate-300 border-slate-500/30",
-    unresolved: "bg-orange-500/20 text-orange-300 border-orange-500/30",
-  };
   return (
-    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${styles[status] ?? "bg-slate-500/20 text-slate-300 border-slate-500/30"}`}>
-      {status}
+    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${leadStatusStyle(status)}`}>
+      {leadStatusLabel(status)}
     </span>
   );
 }
 
 export default function CampaignDetailClient({ campaignId }: CampaignDetailClientProps) {
+  const toast = useToast();
   const [leads, setLeads] = useState<LeadWithMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [sortColumn, setSortColumn] = useState<SortColumn>("username");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
+  const [actionLeadId, setActionLeadId] = useState<string | null>(null);
 
-  async function fetchLeadsWithMessages() {
+  const fetchLeadsWithMessages = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
@@ -63,16 +66,89 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [campaignId]);
 
   useEffect(() => {
     fetchLeadsWithMessages();
     const interval = setInterval(fetchLeadsWithMessages, 8000); // Refresh every 8s while running
     return () => clearInterval(interval);
-  }, [campaignId]);
+  }, [fetchLeadsWithMessages]);
 
-  const unresolved = leads.filter(l => !l.x_user_id).length;
-  const processing = leads.filter(l => l.message_status === "processing").length;
+  async function handleManualSend(leadId: string) {
+    setActionLeadId(leadId);
+    try {
+      const res = await fetch(`/api/campaigns/${campaignId}/leads/${leadId}/send`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to send DM");
+      toast.success("DM sent.");
+      await fetchLeadsWithMessages();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to send DM");
+    } finally {
+      setActionLeadId(null);
+    }
+  }
+
+  async function handleManualRetry(leadId: string) {
+    setActionLeadId(leadId);
+    try {
+      const res = await fetch(`/api/campaigns/${campaignId}/leads/${leadId}/retry`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to retry DM");
+      toast.success("Retry sent.");
+      await fetchLeadsWithMessages();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to retry DM");
+    } finally {
+      setActionLeadId(null);
+    }
+  }
+
+  function toggleSort(column: SortColumn) {
+    if (sortColumn === column) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortColumn(column);
+      setSortDirection("asc");
+    }
+  }
+
+  const filteredLeads = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    let result = leads;
+
+    if (query) {
+      result = result.filter(
+        (l) => l.username.toLowerCase().includes(query) || l.display_name.toLowerCase().includes(query),
+      );
+    }
+
+    if (statusFilter !== "all") {
+      result = result.filter((l) => l.message_status === statusFilter);
+    }
+
+    const sorted = [...result].sort((a, b) => {
+      let cmp = 0;
+      if (sortColumn === "username") {
+        cmp = a.username.localeCompare(b.username);
+      } else if (sortColumn === "message_status") {
+        cmp = a.message_status.localeCompare(b.message_status);
+      } else {
+        cmp = (a.sent_at ?? "").localeCompare(b.sent_at ?? "");
+      }
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+
+    return sorted;
+  }, [leads, search, statusFilter, sortColumn, sortDirection]);
+
+  const unresolved = leads.filter((l) => !l.x_user_id).length;
+  const processing = leads.filter((l) => l.message_status === "processing").length;
+
+  function sortIndicator(column: SortColumn) {
+    if (sortColumn !== column) return null;
+    return sortDirection === "asc" ? " ▲" : " ▼";
+  }
 
   return (
     <section className="space-y-4">
@@ -113,6 +189,30 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-3">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by username or name..."
+          className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder-gray-500 outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20"
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20"
+        >
+          <option value="all">All statuses</option>
+          <option value="pending">Pending</option>
+          <option value="processing">Sending</option>
+          <option value="sent">Sent</option>
+          <option value="failed">Failed</option>
+          <option value="blocked">Blocked</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="unresolved">Unresolved</option>
+        </select>
+      </div>
+
       {leads.length === 0 ? (
         <div className="rounded-lg border border-white/10 bg-white/5 p-8 text-center">
           <p className="text-sm text-gray-400">
@@ -125,26 +225,45 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/10 bg-white/5">
-                  <th className="px-4 py-3 text-left font-medium text-gray-300">Username</th>
+                  <th
+                    className="px-4 py-3 text-left font-medium text-gray-300 cursor-pointer select-none"
+                    onClick={() => toggleSort("username")}
+                  >
+                    Username{sortIndicator("username")}
+                  </th>
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Message</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-300">Status</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-300">Sent At</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-300">Reply</th>
+                  <th
+                    className="px-4 py-3 text-left font-medium text-gray-300 cursor-pointer select-none"
+                    onClick={() => toggleSort("message_status")}
+                  >
+                    Status{sortIndicator("message_status")}
+                  </th>
+                  <th
+                    className="px-4 py-3 text-left font-medium text-gray-300 cursor-pointer select-none"
+                    onClick={() => toggleSort("sent_at")}
+                  >
+                    Sent At{sortIndicator("sent_at")}
+                  </th>
                   <th className="px-4 py-3 text-left font-medium text-gray-300">Error / Notes</th>
+                  <th className="px-4 py-3 text-right font-medium text-gray-300">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {leads.map((lead) => (
+                {filteredLeads.map((lead) => (
                   <tr key={lead.lead_id} className="border-b border-white/10 hover:bg-white/5 transition">
                     <td className="px-4 py-3">
-                      <a
-                        href={lead.x_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-orange-400 hover:text-orange-300 transition"
-                      >
-                        @{lead.username}
-                      </a>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium text-white">@{lead.username}</span>
+                        <a
+                          href={lead.x_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="View X profile"
+                          className="text-orange-400 hover:text-orange-300 transition"
+                        >
+                          <ExternalLink size={13} />
+                        </a>
+                      </div>
                       <p className="text-xs text-slate-500">{lead.display_name}</p>
                     </td>
                     <td className="px-4 py-3 max-w-xs">
@@ -168,17 +287,30 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
                           })
                         : "—"}
                     </td>
-                    <td className="px-4 py-3 text-xs">
-                      {lead.has_reply ? (
-                        <span className="inline-flex px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">Yes</span>
-                      ) : (
-                        <span className="text-gray-500">—</span>
-                      )}
-                    </td>
                     <td className="px-4 py-3 text-xs text-gray-400 max-w-xs">
                       <span title={lead.error || ""} className="line-clamp-2">
                         {lead.error || "—"}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {lead.x_user_id && lead.lead_status === "resolved" && lead.message_status === "pending" && (
+                        <button
+                          onClick={() => handleManualSend(lead.lead_id)}
+                          disabled={actionLeadId === lead.lead_id}
+                          className="rounded px-2.5 py-1 bg-green-600 text-white text-xs font-medium hover:bg-green-700 transition disabled:opacity-50"
+                        >
+                          {actionLeadId === lead.lead_id ? "Sending..." : "Send"}
+                        </button>
+                      )}
+                      {(lead.message_status === "failed" || lead.message_status === "blocked") && (
+                        <button
+                          onClick={() => handleManualRetry(lead.lead_id)}
+                          disabled={actionLeadId === lead.lead_id}
+                          className="rounded px-2.5 py-1 bg-orange-600 text-white text-xs font-medium hover:bg-orange-700 transition disabled:opacity-50"
+                        >
+                          {actionLeadId === lead.lead_id ? "Retrying..." : "Retry"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -186,10 +318,10 @@ export default function CampaignDetailClient({ campaignId }: CampaignDetailClien
             </table>
           </div>
           <div className="border-t border-white/10 px-4 py-3 bg-white/5 flex gap-4 text-xs text-gray-500">
-            <span>{leads.length} leads</span>
-            <span>{leads.filter(l => l.message_status === "sent").length} sent</span>
-            <span>{leads.filter(l => l.message_status === "failed").length} failed</span>
-            <span>{leads.filter(l => l.message_status === "unresolved").length} unresolved</span>
+            <span>{filteredLeads.length} of {leads.length} leads shown</span>
+            <span>{leads.filter((l) => l.message_status === "sent").length} sent</span>
+            <span>{leads.filter((l) => l.message_status === "failed").length} failed</span>
+            <span>{leads.filter((l) => l.message_status === "unresolved").length} unresolved</span>
           </div>
         </div>
       )}

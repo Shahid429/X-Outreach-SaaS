@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(claude mcp *)",
+      "Bash(supabase --version)",
+      "Bash(openssl rand *)",
+      "Bash(openssl version *)"
+    ]
+  }
+}

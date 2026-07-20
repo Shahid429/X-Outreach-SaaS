@@ -6,12 +6,22 @@ import {
   generateState,
   getXOAuthConfig,
 } from "../../../../../lib/x/oauth";
+import { RATE_LIMITS, checkRateLimit, getClientIp } from "../../../../../lib/security/rate-limit";
 
 const X_STATE_COOKIE = "x_oauth_state";
 const X_VERIFIER_COOKIE = "x_oauth_verifier";
 const X_REDIRECT_URI_COOKIE = "x_oauth_redirect_uri";
 
 export async function GET(request: Request) {
+  const rateLimit = await checkRateLimit(
+    `oauth:start:${getClientIp(request)}`,
+    RATE_LIMITS.OAUTH.limit,
+    RATE_LIMITS.OAUTH.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return NextResponse.redirect(new URL("/login?error=rate_limited", request.url));
+  }
+
   const config = getXOAuthConfig();
   if (!config) {
     return NextResponse.redirect(new URL("/login?error=x_config_missing", request.url));

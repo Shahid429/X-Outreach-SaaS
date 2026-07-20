@@ -2,6 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { exchangeCodeForToken, getXMe, getXOAuthConfig } from "../../../../lib/x/oauth";
 import { encodeXSession, getXSessionCookieName, decodeXSession } from "../../../../lib/x/session";
 import { upsertUserAndXAccount } from "../../../../lib/x/account-store";
+import { RATE_LIMITS, checkRateLimit, getClientIp } from "../../../../lib/security/rate-limit";
+import { createLogger } from "../../../../lib/logging/logger";
+
+const log = createLogger("api/x/callback");
 
 const X_STATE_COOKIE = "x_oauth_state";
 const X_VERIFIER_COOKIE = "x_oauth_verifier";
@@ -36,6 +40,15 @@ function redirectWithError(request: NextRequest, error: string) {
 }
 
 export async function GET(request: NextRequest) {
+  const rateLimit = await checkRateLimit(
+    `oauth:callback:${getClientIp(request)}`,
+    RATE_LIMITS.OAUTH.limit,
+    RATE_LIMITS.OAUTH.windowSeconds,
+  );
+  if (!rateLimit.allowed) {
+    return redirectWithError(request, "rate_limited");
+  }
+
   const config = getXOAuthConfig();
   if (!config) {
     return redirectWithError(request, "x_config_missing");
@@ -74,14 +87,13 @@ export async function GET(request: NextRequest) {
     
     // Check if user is already logged in (connecting another account)
     const existingSession = decodeXSession(request.cookies.get(getXSessionCookieName())?.value);
-    
-    console.log("[OAuth Callback] X user info:", {
+
+    log.info("X OAuth callback resolved profile", {
       xUserId: me.id,
       username: me.username,
-      displayName: me.name,
-      existingSession: existingSession ? { userId: existingSession.userId, username: existingSession.username } : null,
+      linkingToExistingUser: Boolean(existingSession?.userId),
     });
-    
+
     const userId = await upsertUserAndXAccount({
       xUserId: me.id,
       username: me.username,
@@ -89,6 +101,7 @@ export async function GET(request: NextRequest) {
       profileImage: me.profile_image_url,
       accessToken: token.access_token,
       refreshToken: token.refresh_token,
+      expiresIn: token.expires_in,
       scope: token.scope,
       existingUserId: existingSession?.userId, // Pass existing user ID if available
     });
@@ -124,7 +137,7 @@ export async function GET(request: NextRequest) {
     return response;
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : "unknown";
-    console.error("OAuth callback error:", errorMsg);
-    return redirectWithError(request, `x_oauth_failed: ${encodeURIComponent(errorMsg)}`);
+    log.error("OAuth callback failed", { error: errorMsg });
+    return redirectWithError(request, "x_oauth_failed");
   }
 }

@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { User } from "@supabase/supabase-js";
 
 interface TopNavProps {
-  user?: User | null;
   xUsername?: string;
 }
 
-export function TopNav({ user, xUsername: xUsernameProp }: TopNavProps) {
+export function TopNav({ xUsername: xUsernameProp }: TopNavProps) {
   const [fetchedUsername, setFetchedUsername] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,7 +19,7 @@ export function TopNav({ user, xUsername: xUsernameProp }: TopNavProps) {
   }, [xUsernameProp]);
 
   const username = xUsernameProp ?? fetchedUsername;
-  const displayName = user?.email ?? (username ? `@${username}` : "Loading...");
+  const displayName = username ? `@${username}` : "Loading...";
 
   return (
     <header className="fixed top-0 right-0 left-64 border-b border-white/10 bg-black/95 backdrop-blur-sm">

@@ -1,15 +1,16 @@
 import { getXAuthContext } from "../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../lib/db/admin";
+import { UNAUTHORIZED } from "../../../lib/http/api-error";
 
 export async function GET() {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
 
   const admin = getAdminClient();
 
-  const [accounts, campaigns, leads, jobs, messages, replies] = await Promise.all([
+  const [accounts, campaigns, leads, jobs, messages] = await Promise.all([
     admin.from("x_accounts").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
     admin.from("campaigns").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
     admin.from("leads").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
@@ -19,7 +20,6 @@ export async function GET() {
       .select("id,status", { count: "exact" })
       .eq("user_id", auth.userId)
       .limit(10000),
-    admin.from("conversations").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
   ]);
 
   const messageRows = (messages.data ?? []) as Array<{ status: string }>;
@@ -31,6 +31,5 @@ export async function GET() {
     jobs: jobs.count ?? 0,
     messagesSent: messageRows.filter((m) => m.status === "sent").length,
     messagesFailed: messageRows.filter((m) => m.status === "failed").length,
-    repliesTracked: replies.count ?? 0,
   });
 }

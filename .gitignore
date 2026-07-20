@@ -9,3 +9,4 @@ out
 .env.production.local
 coverage
 .DS_Store
+.claude/settings.local.json

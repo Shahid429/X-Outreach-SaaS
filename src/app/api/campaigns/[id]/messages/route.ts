@@ -1,5 +1,6 @@
 import { getXAuthContext } from "../../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../../lib/db/admin";
+import { UNAUTHORIZED } from "../../../../../lib/http/api-error";
 
 export async function GET(
   request: Request,
@@ -7,7 +8,7 @@ export async function GET(
 ) {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
 
   const { id } = await params;
@@ -46,7 +47,7 @@ export async function GET(
     }
 
     // Fetch lead information
-    const leadIds = [...new Set(messages.map((m: any) => m.lead_id))];
+    const leadIds = [...new Set(messages.map((m) => m.lead_id))];
     const { data: leads, error: leadsError } = await admin
       .from("leads")
       .select("id,username,display_name")
@@ -60,12 +61,12 @@ export async function GET(
     }
 
     // Create lookup map
-    const leadMap = new Map<string, any>(
-      (leads || []).map((l: any) => [l.id, l])
+    const leadMap = new Map(
+      (leads ?? []).map((l) => [l.id, l])
     );
 
     // Transform messages with lead information
-    const result = messages.map((msg: any) => {
+    const result = messages.map((msg) => {
       const lead = leadMap.get(msg.lead_id);
       return {
         id: msg.id,
@@ -80,7 +81,7 @@ export async function GET(
     });
 
     return Response.json({ messages: result });
-  } catch (err) {
+  } catch {
     return Response.json(
       { error: "Internal server error" },
       { status: 500 }

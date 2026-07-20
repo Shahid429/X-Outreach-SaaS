@@ -12,6 +12,11 @@ type CreateCampaignFormProps = {
   onSuccess?: () => void;
 };
 
+function toLocalDatetimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
   const [campaignType, setCampaignType] = useState<"template" | "custom_message">("template");
   const [name, setName] = useState("");
@@ -19,31 +24,58 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
   const [csvText, setCsvText] = useState("");
   const [senderAccountId, setSenderAccountId] = useState<string>("");
   const [accounts, setAccounts] = useState<XAccount[]>([]);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState<string>("");
+  const [defaultScheduleDelayMinutes, setDefaultScheduleDelayMinutes] = useState(0);
+  const [delaySeconds, setDelaySeconds] = useState(1.2);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [importedCount, setImportedCount] = useState(0);
 
   useEffect(() => {
-    async function fetchAccounts() {
+    async function fetchAccountsAndSettings() {
       try {
-        const res = await fetch("/api/x/accounts");
-        if (!res.ok) throw new Error("Failed to fetch accounts");
-        const data = await res.json();
-        setAccounts(data.accounts || []);
-        if (data.accounts?.[0]) {
-          setSenderAccountId(data.accounts[0].id);
+        const [accountsRes, settingsRes] = await Promise.all([
+          fetch("/api/x/accounts"),
+          fetch("/api/settings"),
+        ]);
+
+        const accountsData = accountsRes.ok ? await accountsRes.json() : { accounts: [] };
+        const fetchedAccounts: XAccount[] = accountsData.accounts ?? [];
+        setAccounts(fetchedAccounts);
+
+        const settingsData = settingsRes.ok ? await settingsRes.json() : { settings: null };
+        const defaultSenderAccountId: string | null = settingsData.settings?.defaultSenderAccountId ?? null;
+        const delayMinutes: number = settingsData.settings?.defaultScheduleDelayMinutes ?? 0;
+        setDefaultScheduleDelayMinutes(delayMinutes);
+        const pacingMs: number = settingsData.settings?.sendPacingMs ?? 1200;
+        setDelaySeconds(Math.round((pacingMs / 1000) * 10) / 10);
+
+        const preferredAccount =
+          (defaultSenderAccountId && fetchedAccounts.find((a) => a.id === defaultSenderAccountId)) ??
+          fetchedAccounts[0];
+        if (preferredAccount) {
+          setSenderAccountId(preferredAccount.id);
         }
       } catch (err) {
-        console.error("Failed to fetch X accounts:", err);
+        console.error("Failed to fetch accounts/settings:", err);
       }
     }
-    fetchAccounts();
+    fetchAccountsAndSettings();
   }, []);
+
+  function handleToggleSchedule(enabled: boolean) {
+    setScheduleEnabled(enabled);
+    if (enabled && !scheduleAt) {
+      const prefillDate = new Date(Date.now() + defaultScheduleDelayMinutes * 60_000);
+      setScheduleAt(toLocalDatetimeInputValue(prefillDate));
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    
+
     // Prevent double submission
     if (isLoading) {
       return;
@@ -70,6 +102,10 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
         throw new Error("CSV leads are required");
       }
 
+      if (scheduleEnabled && !scheduleAt) {
+        throw new Error("Choose a date and time to schedule this campaign");
+      }
+
       // Create campaign
       const campaignRes = await fetch("/api/campaigns", {
         method: "POST",
@@ -79,12 +115,15 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
           campaignType,
           messageTemplate: campaignType === "template" ? messageTemplate.trim() : "",
           senderAccountId,
+          scheduleAt: scheduleEnabled && scheduleAt ? new Date(scheduleAt).toISOString() : null,
+          sendDelayMs: Math.round(delaySeconds * 1000),
         }),
       });
 
       if (!campaignRes.ok) {
         const body = await campaignRes.json();
-        throw new Error(body.error ?? "Failed to create campaign");
+        const detailText = Array.isArray(body.details) ? `: ${body.details.join(", ")}` : "";
+        throw new Error((body.error ?? "Failed to create campaign") + detailText);
       }
 
       const campaignData = await campaignRes.json();
@@ -102,7 +141,7 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
         const body = await importRes.json();
         const errorMsg = body.error || "Failed to import leads";
         const details = body.details ? `\n${body.details}` : "";
-        const validationErrors = body.validation_errors?.length > 0 
+        const validationErrors = body.validation_errors?.length > 0
           ? `\n\nValidation errors:\n${body.validation_errors.slice(0, 3).join("\n")}${body.validation_errors.length > 3 ? `\n... and ${body.validation_errors.length - 3} more` : ""}`
           : "";
         throw new Error(errorMsg + details + validationErrors);
@@ -115,6 +154,8 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
       setMessageTemplate("");
       setCsvText("");
       setCampaignType("template");
+      setScheduleEnabled(false);
+      setScheduleAt("");
       setSuccess(true);
       onSuccess?.();
       setTimeout(() => setSuccess(false), 3000);
@@ -232,6 +273,45 @@ export function CreateCampaignForm({ onSuccess }: CreateCampaignFormProps) {
             ? "Format: username,display_name,x_url (1 row per lead)"
             : "Format: username,custom_SMS (1 row per lead, max 500 chars per message)"}
         </p>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-white">Delay between messages (seconds)</label>
+        <input
+          type="number"
+          value={delaySeconds}
+          onChange={(e) => setDelaySeconds(Number(e.target.value))}
+          min={0.5}
+          max={120}
+          step={0.1}
+          className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20 disabled:opacity-50"
+          disabled={isLoading}
+        />
+        <p className="mt-1.5 text-xs text-gray-400">
+          Time to wait between each DM sent during this campaign. Defaults to your account-wide pacing setting.
+        </p>
+      </div>
+
+      <div>
+        <label className="flex items-center space-x-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={scheduleEnabled}
+            onChange={(e) => handleToggleSchedule(e.target.checked)}
+            disabled={isLoading}
+            className="w-4 h-4"
+          />
+          <span className="text-sm font-medium text-white">Schedule for later instead of starting immediately</span>
+        </label>
+        {scheduleEnabled && (
+          <input
+            type="datetime-local"
+            value={scheduleAt}
+            onChange={(e) => setScheduleAt(e.target.value)}
+            className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20 disabled:opacity-50"
+            disabled={isLoading}
+          />
+        )}
       </div>
 
       {error && (

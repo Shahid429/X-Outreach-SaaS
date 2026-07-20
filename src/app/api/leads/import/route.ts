@@ -3,12 +3,14 @@ import { getXAuthContext } from "../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../lib/db/admin";
 import { resolveLeadByUsername } from "../../../../lib/leads/resolve";
 import { getPrimarySenderAccount } from "../../../../lib/x/account-store";
+import { RATE_LIMITS, rateLimitResponse } from "../../../../lib/security/rate-limit";
+import { importLeadsSchema } from "../../../../lib/validation/leads";
+import { apiError, UNAUTHORIZED, validationErrorResponse } from "../../../../lib/http/api-error";
 
-type ImportBody = {
-  entries?: Array<{ username?: string; displayName?: string }>;
-  csvText?: string;
-  campaignId?: string;
-};
+// Bounds a single import request's execution time - each row triggers one live
+// X API lookup, sequentially, so an unbounded CSV could run past the serverless
+// function's time budget.
+const MAX_ROWS = 200;
 
 /**
  * Extract username from X URL
@@ -43,15 +45,26 @@ function extractUsernameFromUrl(input: string): string | null {
 export async function POST(request: Request) {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
+
+  const rateLimited = await rateLimitResponse(
+    `leads:import:${auth.userId}`,
+    RATE_LIMITS.CSV_IMPORT.limit,
+    RATE_LIMITS.CSV_IMPORT.windowSeconds,
+  );
+  if (rateLimited) return rateLimited;
 
   const sender = await getPrimarySenderAccount(auth.userId);
   if (!sender) {
-    return Response.json({ error: "no_sender_account" }, { status: 400 });
+    return apiError("No X account connected. Connect one first.", 400, "no_sender_account");
   }
 
-  const body = (await request.json()) as ImportBody;
+  const parsed = importLeadsSchema.safeParse(await request.json());
+  if (!parsed.success) {
+    return validationErrorResponse(parsed.error);
+  }
+  const body = parsed.data;
   const collected: Array<{ username: string; displayName?: string }> = [];
 
   for (const entry of body.entries ?? []) {
@@ -122,7 +135,15 @@ export async function POST(request: Request) {
   }
 
   if (collected.length === 0) {
-    return Response.json({ error: "no_leads_found" }, { status: 400 });
+    return apiError("No leads found in the provided entries/CSV", 400, "no_leads_found");
+  }
+
+  if (collected.length > MAX_ROWS) {
+    return apiError(
+      `Too many rows (${collected.length}). Import at most ${MAX_ROWS} leads per request.`,
+      400,
+      "too_many_rows",
+    );
   }
 
   const admin = getAdminClient();

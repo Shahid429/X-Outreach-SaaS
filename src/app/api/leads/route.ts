@@ -2,11 +2,17 @@ import { getXAuthContext } from "../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../lib/db/admin";
 import { getPrimarySenderAccount } from "../../../lib/x/account-store";
 import { resolveLeadByUsername } from "../../../lib/leads/resolve";
+import { RATE_LIMITS, rateLimitResponse } from "../../../lib/security/rate-limit";
+import { createLeadSchema } from "../../../lib/validation/leads";
+import { apiError, UNAUTHORIZED, validationErrorResponse } from "../../../lib/http/api-error";
+import { createLogger } from "../../../lib/logging/logger";
+
+const log = createLogger("api/leads");
 
 export async function GET() {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
 
   const admin = getAdminClient();
@@ -17,7 +23,8 @@ export async function GET() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    log.error("GET query error", { error: error.message });
+    return apiError("Failed to load leads", 500, "db_error");
   }
 
   return Response.json({ leads: data ?? [] });
@@ -26,19 +33,26 @@ export async function GET() {
 export async function POST(request: Request) {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
 
-  const body = (await request.json()) as { username?: string; displayName?: string };
-  const username = body.username?.replace(/^@/, "").trim();
+  const rateLimited = await rateLimitResponse(
+    `leads:create:${auth.userId}`,
+    RATE_LIMITS.DEFAULT_MUTATION.limit,
+    RATE_LIMITS.DEFAULT_MUTATION.windowSeconds,
+  );
+  if (rateLimited) return rateLimited;
 
-  if (!username) {
-    return Response.json({ error: "username_required" }, { status: 400 });
+  const parsed = createLeadSchema.safeParse(await request.json());
+  if (!parsed.success) {
+    return validationErrorResponse(parsed.error);
   }
+  const body = parsed.data;
+  const username = body.username.replace(/^@/, "").trim();
 
   const sender = await getPrimarySenderAccount(auth.userId);
   if (!sender) {
-    return Response.json({ error: "no_sender_account" }, { status: 400 });
+    return apiError("No X account connected. Connect one first.", 400, "no_sender_account");
   }
 
   const admin = getAdminClient();
@@ -68,7 +82,8 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    log.error("POST insert error", { error: error.message });
+    return apiError("Failed to create lead", 500, "db_error");
   }
 
   return Response.json({ lead: data }, { status: 201 });

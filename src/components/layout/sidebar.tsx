@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import { Logo } from "./logo";
 import { LayoutDashboard, Zap, Users, BarChart3, Settings, LogOut } from "lucide-react";
@@ -8,16 +9,16 @@ import type { LucideIcon } from "lucide-react";
 
 type NavItem = {
   label: string;
-  href: any; // Next.js 15 type compat
+  href: Route;
   icon: LucideIcon;
 };
 
 const navItems: NavItem[] = [
-  { label: "Dashboard", href: "/dashboard" as any, icon: LayoutDashboard },
-  { label: "Campaigns", href: "/dashboard/campaigns" as any, icon: Zap },
-  { label: "X Accounts", href: "/dashboard/accounts" as any, icon: Users },
-  { label: "Analytics", href: "/dashboard/analytics" as any, icon: BarChart3 },
-  { label: "Settings", href: "/dashboard/settings" as any, icon: Settings },
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Campaigns", href: "/dashboard/campaigns", icon: Zap },
+  { label: "X Accounts", href: "/dashboard/accounts", icon: Users },
+  { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3 },
+  { label: "Settings", href: "/dashboard/settings", icon: Settings },
 ];
 
 export function Sidebar() {

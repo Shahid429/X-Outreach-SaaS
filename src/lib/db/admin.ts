@@ -1,5 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
 
+// No generated Database schema type exists for this project yet, so the client is
+// intentionally left untyped (`any`) rather than letting Supabase's generic fall back
+// to `never` row types for every table, which breaks every query in the app.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 let client: ReturnType<typeof createClient<any>> | null = null;
 
 export function getAdminClient() {
@@ -11,6 +15,7 @@ export function getAdminClient() {
   }
 
   if (!client) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     client = createClient<any>(url, key, {
       auth: {
         persistSession: false,

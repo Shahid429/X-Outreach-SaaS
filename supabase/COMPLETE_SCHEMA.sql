@@ -57,9 +57,10 @@ CREATE TABLE IF NOT EXISTS campaigns (
   name text NOT NULL,
   campaign_type text NOT NULL DEFAULT 'template' CHECK (campaign_type IN ('template', 'custom_message')),
   message_template text NOT NULL DEFAULT '',
-  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'queued', 'running', 'paused', 'completed', 'failed')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'queued', 'running', 'paused', 'stopped', 'completed', 'failed')),
   sender_account_id uuid REFERENCES x_accounts(id) ON DELETE SET NULL,
   schedule_at timestamptz,
+  send_delay_ms int,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -93,7 +94,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   lead_id uuid NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
   sender_account_id uuid NOT NULL REFERENCES x_accounts(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'sent', 'failed')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'sent', 'failed', 'cancelled')),
   attempts int NOT NULL DEFAULT 0,
   error text,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -119,25 +120,64 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 -- ============================================================================
--- CONVERSATIONS TABLE
+-- USER_SETTINGS TABLE
 -- ============================================================================
--- Stores DM conversation threads for reply tracking
-CREATE TABLE IF NOT EXISTS conversations (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  campaign_id uuid NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
-  lead_id uuid NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
-  sender_account_id uuid NOT NULL REFERENCES x_accounts(id) ON DELETE CASCADE,
-  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  dm_conversation_id text,
-  last_message_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT conversations_unique_conversation UNIQUE(user_id, campaign_id, lead_id, sender_account_id)
+-- Per-user preferences (default sender account, DM send pacing, default
+-- schedule delay). Stored as jsonb so new keys don't require a migration.
+CREATE TABLE IF NOT EXISTS user_settings (
+  user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ============================================================================
+-- ACTIVITY_LOG TABLE
+-- ============================================================================
+-- Campaign lifecycle events (created/started/paused/resumed/stopped/completed/
+-- scheduled/schedule-cancelled/duplicated) and manual per-lead actions (manual
+-- send, manual retry). Deliberately not a record of every automatic DM send --
+-- that's already covered by the messages table.
+CREATE TABLE IF NOT EXISTS activity_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  campaign_id uuid REFERENCES campaigns(id) ON DELETE CASCADE,
+  event_type text NOT NULL,
+  message text NOT NULL,
+  metadata jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ============================================================================
+-- RATE_LIMIT_HITS TABLE
+-- ============================================================================
+-- Fixed-window counters backing application-level rate limiting (see
+-- src/lib/security/rate-limit.ts). Rows accumulate per key per window; see the
+-- rate_limit_hit() function below and the dated migration for cleanup notes.
+CREATE TABLE IF NOT EXISTS rate_limit_hits (
+  key text NOT NULL,
+  window_start timestamptz NOT NULL,
+  count int NOT NULL DEFAULT 1,
+  PRIMARY KEY (key, window_start)
+);
+
+CREATE OR REPLACE FUNCTION rate_limit_hit(p_key text, p_window_start timestamptz)
+RETURNS int
+LANGUAGE sql
+AS $$
+  INSERT INTO rate_limit_hits (key, window_start, count)
+  VALUES (p_key, p_window_start, 1)
+  ON CONFLICT (key, window_start)
+  DO UPDATE SET count = rate_limit_hits.count + 1
+  RETURNING count;
+$$;
 
 -- ============================================================================
 -- INDEXES FOR PERFORMANCE
 -- ============================================================================
 -- Improve query performance for common filtering operations
+
+-- Rate limit indexes
+CREATE INDEX IF NOT EXISTS idx_rate_limit_hits_window_start ON rate_limit_hits(window_start);
 
 -- Users indexes
 CREATE INDEX IF NOT EXISTS idx_users_x_user_id ON users(x_user_id);
@@ -170,9 +210,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_lead_id ON messages(lead_id);
 CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status);
 CREATE INDEX IF NOT EXISTS idx_messages_sent_at ON messages(sent_at);
 
--- Conversations indexes
-CREATE INDEX IF NOT EXISTS idx_conversations_campaign_id ON conversations(campaign_id);
-CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations(lead_id);
+-- Activity log indexes
+CREATE INDEX IF NOT EXISTS idx_activity_log_campaign_id_created_at ON activity_log(campaign_id, created_at DESC);
 
 -- ============================================================================
 -- VERIFICATION QUERIES
@@ -197,9 +236,6 @@ CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations(lead_id);
 -- Check messages table
 -- SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'messages';
 
--- Check conversations table
--- SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'conversations';
-
 -- ============================================================================
 -- SUCCESS MESSAGE
 -- ============================================================================
@@ -212,7 +248,6 @@ CREATE INDEX IF NOT EXISTS idx_conversations_lead_id ON conversations(lead_id);
 -- ✅ leads (id, user_id, campaign_id, username, x_user_id, display_name, status, failure_reason, created_at)
 -- ✅ jobs (id, campaign_id, lead_id, sender_account_id, user_id, status, attempts, error, created_at, updated_at)
 -- ✅ messages (id, campaign_id, lead_id, sender_account_id, user_id, dm_event_id, dm_conversation_id, status, sent_at, error, created_at)
--- ✅ conversations (id, campaign_id, lead_id, sender_account_id, user_id, dm_conversation_id, last_message_at, created_at)
 --
 -- All indexes created for performance ✅
 --

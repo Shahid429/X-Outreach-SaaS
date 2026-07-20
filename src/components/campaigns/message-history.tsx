@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { leadStatusLabel, leadStatusStyle } from "../../lib/campaign/status-labels";
 
 type MessageRecord = {
   id: string;
@@ -22,7 +23,7 @@ export function MessageHistory({ campaignId }: MessageHistoryProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function fetchMessageHistory() {
+  const fetchMessageHistory = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
@@ -40,13 +41,13 @@ export function MessageHistory({ campaignId }: MessageHistoryProps) {
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [campaignId]);
 
   useEffect(() => {
     fetchMessageHistory();
     const interval = setInterval(fetchMessageHistory, 15000); // Refresh every 15s
     return () => clearInterval(interval);
-  }, [campaignId]);
+  }, [fetchMessageHistory]);
 
   if (messages.length === 0 && !isLoading) {
     return (
@@ -92,17 +93,9 @@ export function MessageHistory({ campaignId }: MessageHistoryProps) {
                 <p className="text-xs text-gray-400">{msg.lead_display_name}</p>
               </div>
               <span
-                className={`inline-flex px-3 py-1 rounded-full text-xs font-medium border ${
-                  msg.status === "sent"
-                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                    : msg.status === "failed"
-                      ? "bg-red-500/20 text-red-300 border-red-500/30"
-                      : msg.status === "blocked"
-                        ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                        : "bg-blue-500/20 text-blue-300 border-blue-500/30"
-                }`}
+                className={`inline-flex px-3 py-1 rounded-full text-xs font-medium border ${leadStatusStyle(msg.status)}`}
               >
-                {msg.status}
+                {leadStatusLabel(msg.status)}
               </span>
             </div>
 

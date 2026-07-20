@@ -1,10 +1,14 @@
 import { getXAuthContext } from "../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../lib/db/admin";
+import { apiError, UNAUTHORIZED } from "../../../lib/http/api-error";
+import { createLogger } from "../../../lib/logging/logger";
+
+const log = createLogger("api/messages");
 
 export async function GET() {
   const auth = await getXAuthContext();
   if (!auth) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
+    return UNAUTHORIZED();
   }
 
   const admin = getAdminClient();
@@ -18,7 +22,8 @@ export async function GET() {
     .limit(250);
 
   if (messagesError) {
-    return Response.json({ error: messagesError.message }, { status: 500 });
+    log.error("Query error", { error: messagesError.message });
+    return apiError("Failed to load messages", 500, "db_error");
   }
 
   if (!messages || messages.length === 0) {
@@ -26,8 +31,8 @@ export async function GET() {
   }
 
   // Get unique campaign and lead IDs
-  const campaignIds = [...new Set(messages.map((m: any) => m.campaign_id))];
-  const leadIds = [...new Set(messages.map((m: any) => m.lead_id))];
+  const campaignIds = [...new Set(messages.map((m) => m.campaign_id))];
+  const leadIds = [...new Set(messages.map((m) => m.lead_id))];
 
   // Fetch campaigns and leads in bulk
   const [campaignsResult, leadsResult] = await Promise.all([
@@ -36,11 +41,11 @@ export async function GET() {
   ]);
 
   // Create lookup maps
-  const campaignMap = new Map((campaignsResult.data || []).map((c: any) => [c.id, c.name]));
-  const leadMap = new Map((leadsResult.data || []).map((l: any) => [l.id, l.username]));
+  const campaignMap = new Map((campaignsResult.data || []).map((c) => [c.id, c.name]));
+  const leadMap = new Map((leadsResult.data || []).map((l) => [l.id, l.username]));
 
   // Transform messages with joined data
-  const result = messages.map((msg: any) => ({
+  const result = messages.map((msg) => ({
     id: msg.id,
     campaign_id: msg.campaign_id,
     lead_id: msg.lead_id,

@@ -1,276 +1,127 @@
-# X Outreach SaaS
+# X Outreach SaaS (BLACKWALL)
 
-Multi-tenant outreach platform for connecting user-authorized X accounts, importing leads, queuing campaigns, sending DMs through the official X API, and tracking replies and analytics.
+Multi-tenant outreach platform for connecting user-authorized X (Twitter) accounts, importing leads, running DM campaigns (shared template or per-lead custom message), and tracking delivery through the official X API.
 
-**Status:** ✅ Production-ready for Vercel deployment
+> For a deeper architectural/behavioral tour aimed at future contributors (and AI coding agents), see [CLAUDE.md](CLAUDE.md).
 
 ## Quick Start
 
-### Local Development
-
 ```bash
-# Install dependencies
 npm install
-
-# Start development server
+cp .env.example .env.local   # fill in the values described below
 npm run dev
-
-# Open browser
 # http://localhost:3000
 ```
 
-The dev server runs on port 3000 and includes hot-reload functionality.
+## Tech Stack
 
-### Production Build
+- **Framework:** Next.js 15 (App Router), TypeScript (strict)
+- **Frontend:** React 19, Tailwind CSS, recharts (analytics charts)
+- **Backend:** Next.js Route Handlers
+- **Database:** PostgreSQL via Supabase (`@supabase/supabase-js`, service-role client only — Supabase Auth is not used)
+- **Auth:** Custom X OAuth 2.0 (Authorization Code + PKCE) with a signed session cookie — this is the only login mechanism
+- **Validation:** Zod
+- **Deployment:** Vercel, including a Vercel Cron job for scheduled campaigns
+
+## Environment Variables
+
+See [.env.example](.env.example). All are required unless noted:
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL (database only — no Supabase Auth) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Service-role key for the backend admin DB client |
+| `NEXT_PUBLIC_X_CLIENT_ID` | X OAuth2 app client ID |
+| `X_CLIENT_SECRET` | X OAuth2 app client secret |
+| `X_REDIRECT_URI` | OAuth callback URL, e.g. `http://localhost:3000/api/x/callback` |
+| `X_API_KEY` / `X_API_SECRET` / `X_BEARER_TOKEN` | Present for completeness; not currently read by any code path |
+| `APP_SESSION_SECRET` | Signs the session cookie. Generate with `openssl rand -hex 32`. Must differ from `TOKEN_ENCRYPTION_KEY`. |
+| `TOKEN_ENCRYPTION_KEY` | AES-256-GCM key for encrypting stored X access/refresh tokens. Generate with `openssl rand -hex 32`. |
+| `CRON_SECRET` | Shared secret Vercel Cron sends as `Authorization: Bearer …` to `/api/cron/promote-scheduled`. |
+| `APP_PASSWORD` | Shared password gating the entire app (see [App Password Gate](#app-password-gate) below). |
+
+`APP_SESSION_SECRET` and `TOKEN_ENCRYPTION_KEY` have no fallback — the app throws a clear startup error if either is missing, rather than silently deriving one secret from another.
+
+## App Password Gate
+
+The whole app (every page and API route except `/unlock`, `/api/unlock`, and the CRON_SECRET-gated cron endpoint) sits behind a single shared password, checked by `src/middleware.ts` before anything else runs.
+
+- Set `APP_PASSWORD` to whatever value you want (e.g. `APP_PASSWORD=admin@123`) — in `.env.local` for development, or as a Vercel project environment variable for deployments. Changing it takes effect on the next request; no code change or redeploy of app logic is needed, just an env var update (a Vercel redeploy to pick up the new env var).
+- Visiting any page without a valid, signed `app_gate` cookie redirects to `/unlock`, where the password is checked (rate-limited by IP) against `APP_PASSWORD` using a constant-time comparison. On success, a signed cookie (HMAC, keyed by `APP_SESSION_SECRET`, 30-day expiry) is set and the browser is sent on to the page it originally requested.
+- This is a single shared secret for the whole app, not a per-user login — it's a deployment-level gate, separate from (and in front of) the X OAuth "connect account" flow described below.
+- The password itself is never hardcoded anywhere in source — only ever read from `process.env.APP_PASSWORD` at request time.
+
+## Database Setup
+
+1. Create a Supabase project (or any Postgres instance reachable with the service-role key).
+2. Run [supabase/COMPLETE_SCHEMA.sql](supabase/COMPLETE_SCHEMA.sql) in the SQL editor — it's idempotent and creates every table, index, and function this app needs.
+3. Individual dated files in [supabase/migrations/](supabase/migrations/) document how the schema evolved; `COMPLETE_SCHEMA.sql` is the single source of truth for a fresh setup.
+
+## Features
+
+- **X account connection** — OAuth 2.0 Authorization Code Flow with PKCE (`users.read tweet.read dm.write offline.access`). Multiple accounts per user. Access tokens auto-refresh before expiry (and once, on an unexpected 401), re-encrypting and persisting the new token.
+- **Account management** (`/dashboard/accounts`) — list connected accounts with token status (valid/expiring/expired/disconnected) and campaign count; disconnect an account (soft-disconnects: deactivates + scrubs stored credentials, but keeps message/job history intact for campaigns that used it).
+- **Lead import** — CSV paste, either plain username/URL lists (template campaigns) or `username,custom_SMS` pairs (custom-message campaigns, 500 char cap per message). Each row is resolved against the X API (username → user ID, DM-reachability) before being marked usable.
+- **Campaigns** — template (`{{username}}`/`{{display_name}}`) or per-lead custom message. Optional scheduling: set a future start time and the campaign sits in `queued` until a Vercel Cron job (`/api/cron/promote-scheduled`, every 5 minutes) promotes it to `running`. Optional per-campaign delay between messages (overrides the account-wide pacing setting for that one campaign).
+- **Campaign management** — delete a single campaign, bulk-delete a selection, or delete all; duplicate a campaign (clones its leads into a fresh draft, no send history); pause (resumable) and permanently stop (terminal — cancels remaining sends, cannot be resumed, only duplicated) a running/paused/queued campaign.
+- **Campaign view** — per-lead manual "Send" and "Retry" actions, a "view X profile" link per lead, clear status/failure-reason display, search/filter/sort over the lead list, and CSV/JSON export of a campaign's results.
+- **Activity log** — records campaign lifecycle events (created, started, scheduled, paused, resumed, stopped, completed, duplicated) and manual per-lead actions, shown on the campaign detail page.
+- **Sending** — an in-process job loop (`src/lib/campaign/processor.ts`) triggered via Next.js `after()`, not a separate worker/queue. Configurable pacing between sends (per-campaign override, or an account-wide default in Settings). Detects X's "recipient can't be DMed" response and records it as `blocked` (distinct from a transient `failed`), and a rate-limited (429) response is surfaced with a clear, human-readable message. **No automatic retry of a failed send** — a failure is terminal until the user explicitly clicks Retry on that lead; this keeps sending predictable and avoids silent retry loops.
+- **Analytics** (`/dashboard/analytics`) — aggregate counts, a 30-day sent/failed/blocked chart, and recent activity.
+- **Settings** (`/dashboard/settings`) — default sender account, DM send pacing, default schedule delay for new campaigns.
+- **Rate limiting** — Postgres-backed fixed-window limiter (`rate_limit_hits` table) applied to every mutating route (including manual per-lead send/retry) and to OAuth start/callback and the app password check (by IP). Outbound calls to `api.x.com` go through a shared client that paces around X's rate-limit headers and retries 429/5xx with backoff — this is separate from, and does not reintroduce, the automatic per-lead retry described above.
+
+## What this app deliberately does *not* have
+
+- **Reply tracking.** Removed — it never worked (the old `conversations` table was only ever written on outbound sends, never inbound replies).
+- **Admin dashboard, audit logs, billing/Stripe, team workspaces.** Never built; not part of this codebase.
+- **Email/password or Google login.** X OAuth is the only way in — there is no separate "login" step. Signing in *is* connecting your X account.
+- **A separate BullMQ/Redis worker.** One existed early on but was never wired up (nothing ever enqueued a job); it was removed in favor of the in-process sender described above.
+
+## API Overview
+
+Every route sits behind the app password gate (middleware-level) except `/unlock`, `/api/unlock`, and `/api/cron/*`. Beyond that, all routes below also require a valid X session cookie except `/api/health`, `/api/x/auth/start`, `/api/x/callback`, `/api/unlock`, and `/api/cron/promote-scheduled` (secured by `CRON_SECRET` instead).
+
+**App gate** — `POST /api/unlock`
+
+**Auth** — `GET /api/x/auth/start`, `GET /api/x/callback`, `POST /api/x/logout`, `GET /api/auth/me`
+
+**X Accounts** — `GET/POST /api/x/accounts`, `DELETE /api/x/accounts/:id` (also used to reconnect — connecting the same X account reactivates its existing row)
+
+**Leads** — `GET/POST /api/leads`, `DELETE /api/leads/:id`, `POST /api/leads/import`, `POST /api/leads/import-custom`
+
+**Campaigns** — `GET/POST /api/campaigns`, `GET/PATCH/DELETE /api/campaigns/:id`, `POST /api/campaigns/bulk-delete`, `POST /api/campaigns/:id/{start,pause,resume,stop,duplicate}`, `GET /api/campaigns/:id/leads`, `GET /api/campaigns/:id/messages`, `GET /api/campaigns/:id/activity`, `GET /api/campaigns/:id/export?format=csv|json`
+
+**Per-lead actions** — `POST /api/campaigns/:id/leads/:leadId/{send,retry}`
+
+**Messages** — `GET /api/messages`, `GET /api/messages/:id`
+
+**Analytics** — `GET /api/analytics`, `GET /api/analytics/timeseries`
+
+**Settings** — `GET/PATCH /api/settings`
+
+**Ops** — `GET /api/health`, `GET /api/cron/promote-scheduled` (Vercel Cron only)
+
+## Deployment (Vercel)
 
 ```bash
-# Build for production
-npm run build
-
-# Start production server
-npm run start
-```
-
-## Deployment
-
-### Deploy to Vercel
-
-The application is fully configured for Vercel deployment:
-
-```bash
-# Option 1: Git-based automatic deployment
-git push origin main
-
-# Option 2: Manual deployment
 npm i -g vercel
 vercel --prod
 ```
 
-For detailed deployment instructions, see [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
-
-**Deployment Checklist:** [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md)  
-**Production Readiness:** [PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md)
-
-## Current Scaffold
-
-- ✅ X OAuth 2.0 login with PKCE (`Continue with X`)
-- ✅ Secure signed X session cookie for authenticated app access
-- ✅ Encrypted token persistence for connected X accounts
-- ✅ Multi-tenant APIs for campaigns, leads, messages, analytics, and account management
-- ✅ Campaign queue flow with BullMQ + Redis worker processing (infrastructure prepared)
-- ✅ Live dashboard metrics backed by database queries
-- ✅ Per-lead tracking with independent status
-- ✅ Message history with full delivery details
-- ✅ Graceful error handling and empty states
-
-## Features
-
-### User & Account Management
-- User registration and authentication via Supabase
-- X account connection using OAuth 2.0 with PKCE
-- Support for multiple X accounts per user
-- Secure token storage with AES-256-GCM encryption
-
-### Lead Management
-- Import leads from CSV with URL-based format
-- Automatic username extraction from X profile URLs
-- Lead resolution (username → X user ID)
-- Lead status tracking (pending, resolved, failed)
-
-### Campaign Management
-- Create and manage campaigns with message templates
-- Support for template variables: `{{username}}`, `{{display_name}}`
-- Campaign status tracking (draft, queued, running, paused, completed, failed)
-- Campaign analytics (messages sent, delivery rate, reply rate)
-
-### Message Tracking
-- Per-lead tracking with independent status
-- Message history display with full content
-- Delivery status tracking (sent, failed, blocked)
-- Reply status tracking
-- Error message capture for failures
-
-### Analytics
-- Dashboard with key metrics:
-  - Connected X accounts
-  - Active campaigns
-  - Total messages sent
-  - Failed messages
-  - Reply and response rates
-- Graceful error handling for missing data
-
-## X Integration Rules
-
-- ✅ Use OAuth 2.0 Authorization Code Flow with PKCE
-- ✅ Include scopes: `dm.write`, `dm.read`, `users.read`, `tweet.read`, `offline.access`
-- ✅ Keep tokens server-side and encrypted
-- ✅ Do not send DMs until lead has resolved `x_user_id`
-- ✅ Handle rate limits in workers with retry and backoff logic
-
-## Technology Stack
-
-- **Framework:** Next.js 15.5.19 with App Router
-- **Language:** TypeScript (strict mode)
-- **Frontend:** React 19, Tailwind CSS, Shadcn UI
-- **Backend:** Next.js API Routes and Server Components
-- **Database:** PostgreSQL (Supabase)
-- **Authentication:** Supabase Auth + X OAuth 2.0
-- **Queue:** BullMQ + Redis (prepared)
-- **Deployment:** Vercel
-
-## Environment Configuration
-
-### Setup `.env.local`
-
-Copy `.env.example` and fill in your credentials:
-
-```bash
-cp .env.example .env.local
-```
-
-Required environment variables:
-```
-NEXT_PUBLIC_SUPABASE_URL
-NEXT_PUBLIC_SUPABASE_ANON_KEY
-SUPABASE_SERVICE_ROLE_KEY
-NEXT_PUBLIC_X_CLIENT_ID
-X_CLIENT_SECRET
-X_REDIRECT_URI
-X_API_KEY
-X_API_SECRET
-X_BEARER_TOKEN
-```
-
-### Setup Supabase Database
-
-1. Create Supabase project at https://supabase.com
-2. Apply schema from [supabase/schema.sql](supabase/schema.sql)
-3. Configure environment variables with your project credentials
-
-**Important Migration:**
-```sql
--- Enable multi-account support per user
-ALTER TABLE x_accounts DROP CONSTRAINT x_accounts_x_user_id_key;
-ALTER TABLE x_accounts ADD CONSTRAINT x_accounts_unique_per_user 
-  UNIQUE(user_id, x_user_id);
-```
-
-## API Reference
-
-### Authentication
-- `POST /api/x/auth/start` - Start X OAuth flow
-- `GET /api/x/callback` - X OAuth callback
-- `GET /api/x/logout` - Logout user
-
-### X Accounts
-- `GET /api/x/accounts` - List connected X accounts
-- `POST /api/x/accounts` - Connect new X account
-- `DELETE /api/x/accounts/:id` - Disconnect X account
-
-### Campaigns
-- `GET /api/campaigns` - List campaigns
-- `POST /api/campaigns` - Create campaign
-- `GET /api/campaigns/:id` - Get campaign details
-- `GET /api/campaigns/:id/leads` - Get per-lead tracking data
-- `GET /api/campaigns/:id/messages` - Get message history
-- `PATCH /api/campaigns/:id` - Update campaign
-- `DELETE /api/campaigns/:id` - Delete campaign
-- `POST /api/campaigns/:id/start` - Start campaign
-- `POST /api/campaigns/:id/pause` - Pause campaign
-- `POST /api/campaigns/:id/resume` - Resume campaign
-
-### Leads
-- `GET /api/leads` - List leads
-- `POST /api/leads` - Create lead
-- `POST /api/leads/import` - Import leads from CSV
-- `DELETE /api/leads/:id` - Delete lead
-
-### Messages
-- `GET /api/messages` - List messages
-- `GET /api/messages/:id` - Get message details
-
-### Analytics
-- `GET /api/analytics` - Get dashboard metrics
-
-### Health
-- `GET /api/health` - Health check endpoint
-
-## Scripts
-
-```bash
-# Development
-npm run dev          # Start dev server (port 3000)
-npm run build        # Build for production
-npm run start        # Start production server
-npm run lint         # Run TypeScript/ESLint
-
-# Worker (prepared, not yet implemented)
-npm run worker       # Start BullMQ worker
-```
-
-## Project Structure
-
-```
-├── src/
-│   ├── app/                    # Next.js App Router
-│   │   ├── dashboard/          # Dashboard pages
-│   │   ├── login/              # Login page
-│   │   └── api/                # API routes
-│   ├── components/             # React components
-│   ├── lib/                    # Utilities
-│   │   ├── auth/               # Auth helpers
-│   │   ├── db/                 # Database queries
-│   │   └── security/           # Security utilities
-│   └── worker/                 # BullMQ worker (prepared)
-├── supabase/                   # Database schema
-├── public/                     # Static assets
-├── .env.example               # Environment variables template
-└── package.json               # Dependencies
-```
+- Set all env vars above in the Vercel project settings.
+- [vercel.json](vercel.json) defines the cron job for scheduled campaigns — no extra setup needed beyond setting `CRON_SECRET`.
+- Update `X_REDIRECT_URI` to your production callback URL and register it with your X app.
 
 ## Known Limitations
 
-### Current Release (v0.1.0)
-- Worker not yet implemented (queued in infrastructure)
-- Real-time updates use 15-second polling
-- Reply tracking manual (not automated)
-- Billing/Stripe not implemented
+- Real-time UI updates are short-interval polling (8–15s), not push (no WebSocket/Realtime channel).
+- The in-process sender runs inside a single Next.js route handler's `after()` callback — very large campaigns are bounded by the platform's function execution limits; `/resume` resets any jobs stuck `processing` back to `pending` to recover from an interrupted run.
+- CSV imports are capped at 200 rows per request (each row is a live, sequential X API call).
 
-### Post-MVP Roadmap
-- BullMQ worker with actual DM sending
-- Real-time WebSocket updates
-- Automated reply tracking and AI responses
-- Stripe integration for billing
-- Team workspaces and shared inboxes
-- LinkedIn and Instagram integration
+## Security Notes
 
-## Security
-
-### Secrets Management
-- ✅ All tokens encrypted server-side (AES-256-GCM)
-- ✅ Environment variables never exposed to frontend
-- ✅ Secure session cookies with HMAC-SHA256
-- ✅ No hardcoded credentials in source
-
-### Multi-Tenant Security
-- ✅ Row-Level Security (RLS) policies on all tables
-- ✅ Ownership validation on every request
-- ✅ User isolation at database level
-- ✅ Service role key restricted to backend
-
-## Notes
-
-- X callback URLs must include exact host and `/api/x/callback`
-- DMs sent only with user-context OAuth tokens and required scopes
-- Keep `SUPABASE_SERVICE_ROLE_KEY`, `X_CLIENT_SECRET` private
-- Update `X_REDIRECT_URI` for production: `https://your-domain.com/api/x/callback`
-
-## Support & Documentation
-
-- **Deployment:** [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)
-- **Production Readiness:** [PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md)
-- **Checklist:** [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md)
-- **Vercel Docs:** https://vercel.com/docs
-- **Next.js Docs:** https://nextjs.org/docs
-- **Supabase Docs:** https://supabase.com/docs
-- **X API Docs:** https://developer.twitter.com/en/docs/x-api
+- Tokens are encrypted at rest (AES-256-GCM) and never sent to the frontend; all X API calls happen server-side.
+- Every tenant-scoped query filters by the authenticated `user_id` — enforced at the application layer (there is no Postgres Row Level Security; every query goes through the Supabase service-role client, which would bypass RLS regardless).
+- CSRF: mitigated via `sameSite: lax` on all session/OAuth cookies plus the absence of state-changing `GET` routes (aside from the CRON_SECRET-gated cron endpoint) — no separate CSRF token scheme is used.
+- The app password gate (`src/middleware.ts`, `src/lib/security/app-gate.ts`) compares the submitted password to `APP_PASSWORD` in constant time, rate-limits attempts by IP, and signs its cookie with an HMAC — implemented with the Web Crypto API (`crypto.subtle`) so it runs unmodified in the standard Edge middleware runtime.

@@ -17,12 +17,10 @@ type SessionEnvelope = {
 };
 
 function getSessionSecret() {
-  return (
-    process.env.APP_SESSION_SECRET ??
-    process.env.SUPABASE_SERVICE_ROLE_KEY ??
-    process.env.X_CLIENT_SECRET ??
-    ""
-  );
+  // Required explicitly - no fallback to other secrets (see token-crypto.ts for why:
+  // session-signing and token-encryption are distinct concerns and must not share
+  // key material).
+  return process.env.APP_SESSION_SECRET ?? "";
 }
 
 function signPayload(payloadBase64: string, secret: string) {

@@ -1,3 +1,5 @@
+import { xApiFetch } from "../x/client";
+
 export type ResolvedLead = {
   xUserId: string;
   username: string;
@@ -9,7 +11,7 @@ export async function resolveLeadByUsername(username: string, accessToken: strin
   const url = new URL(`https://api.x.com/2/users/by/username/${encodeURIComponent(username)}`);
   url.searchParams.set("user.fields", "receives_your_dm,name,username,profile_image_url");
 
-  const response = await fetch(url, {
+  const response = await xApiFetch(url.toString(), {
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
