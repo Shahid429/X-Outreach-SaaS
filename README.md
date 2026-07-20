@@ -21,7 +21,7 @@ npm run dev
 - **Database:** PostgreSQL via Supabase (`@supabase/supabase-js`, service-role client only — Supabase Auth is not used)
 - **Auth:** Custom X OAuth 2.0 (Authorization Code + PKCE) with a signed session cookie — this is the only login mechanism
 - **Validation:** Zod
-- **Deployment:** Vercel, including a Vercel Cron job for scheduled campaigns
+- **Deployment:** Vercel, with a GitHub Actions workflow triggering scheduled-campaign promotion (see [Deployment](#deployment-vercel))
 
 ## Environment Variables
 
@@ -62,7 +62,7 @@ The whole app (every page and API route except `/unlock`, `/api/unlock`, and the
 - **X account connection** — OAuth 2.0 Authorization Code Flow with PKCE (`users.read tweet.read dm.write offline.access`). Multiple accounts per user. Access tokens auto-refresh before expiry (and once, on an unexpected 401), re-encrypting and persisting the new token.
 - **Account management** (`/dashboard/accounts`) — list connected accounts with token status (valid/expiring/expired/disconnected) and campaign count; disconnect an account (soft-disconnects: deactivates + scrubs stored credentials, but keeps message/job history intact for campaigns that used it).
 - **Lead import** — CSV paste, either plain username/URL lists (template campaigns) or `username,custom_SMS` pairs (custom-message campaigns, 500 char cap per message). Each row is resolved against the X API (username → user ID, DM-reachability) before being marked usable.
-- **Campaigns** — template (`{{username}}`/`{{display_name}}`) or per-lead custom message. Optional scheduling: set a future start time and the campaign sits in `queued` until a Vercel Cron job (`/api/cron/promote-scheduled`, every 5 minutes) promotes it to `running`. Optional per-campaign delay between messages (overrides the account-wide pacing setting for that one campaign).
+- **Campaigns** — template (`{{username}}`/`{{display_name}}`) or per-lead custom message. Optional scheduling: set a future start time and the campaign sits in `queued` until the `/api/cron/promote-scheduled` trigger (every 5 minutes, see [Deployment](#deployment-vercel)) promotes it to `running`. Optional per-campaign delay between messages (overrides the account-wide pacing setting for that one campaign).
 - **Campaign management** — delete a single campaign, bulk-delete a selection, or delete all; duplicate a campaign (clones its leads into a fresh draft, no send history); pause (resumable) and permanently stop (terminal — cancels remaining sends, cannot be resumed, only duplicated) a running/paused/queued campaign.
 - **Campaign view** — per-lead manual "Send" and "Retry" actions, a "view X profile" link per lead, clear status/failure-reason display, search/filter/sort over the lead list, and CSV/JSON export of a campaign's results.
 - **Activity log** — records campaign lifecycle events (created, started, scheduled, paused, resumed, stopped, completed, duplicated) and manual per-lead actions, shown on the campaign detail page.
@@ -100,7 +100,7 @@ Every route sits behind the app password gate (middleware-level) except `/unlock
 
 **Settings** — `GET/PATCH /api/settings`
 
-**Ops** — `GET /api/health`, `GET /api/cron/promote-scheduled` (Vercel Cron only)
+**Ops** — `GET /api/health`, `GET /api/cron/promote-scheduled` (external cron trigger only, see below)
 
 ## Deployment (Vercel)
 
@@ -110,8 +110,12 @@ vercel --prod
 ```
 
 - Set all env vars above in the Vercel project settings.
-- [vercel.json](vercel.json) defines the cron job for scheduled campaigns — no extra setup needed beyond setting `CRON_SECRET`.
 - Update `X_REDIRECT_URI` to your production callback URL and register it with your X app.
+- **Scheduled campaign promotion:** Vercel's Hobby plan only allows cron jobs to run once per day, so `vercel.json` does not declare a cron. Instead, [.github/workflows/promote-scheduled.yml](.github/workflows/promote-scheduled.yml) hits `GET /api/cron/promote-scheduled` every 5 minutes via GitHub Actions. In the GitHub repo settings, set:
+  - Repository variable `APP_BASE_URL` — your deployed origin, e.g. `https://your-project.vercel.app` (no trailing slash).
+  - Repository secret `CRON_SECRET` — must match the `CRON_SECRET` env var set in Vercel.
+
+  If you're on Vercel Pro, you can instead restore the `crons` block in `vercel.json` (`{ "path": "/api/cron/promote-scheduled", "schedule": "*/5 * * * *" }`) and delete the GitHub Actions workflow — Vercel Cron sends the same `Authorization: Bearer $CRON_SECRET` header automatically.
 
 ## Known Limitations
 

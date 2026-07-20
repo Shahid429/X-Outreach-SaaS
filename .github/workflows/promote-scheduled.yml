@@ -1,0 +1,25 @@
+name: Promote scheduled campaigns
+
+# Vercel Hobby plan only allows cron jobs to run once per day, but scheduled
+# campaigns need to be promoted from "queued" to "running" every few minutes
+# once their schedule_at time arrives. This workflow calls the app's own
+# /api/cron/promote-scheduled endpoint on a 5-minute cadence instead.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call promote-scheduled endpoint
+        run: |
+          status=$(curl -s -o /tmp/response.txt -w "%{http_code}" \
+            -X GET "${{ vars.APP_BASE_URL }}/api/cron/promote-scheduled" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}")
+          cat /tmp/response.txt
+          if [ "$status" -ge 300 ]; then
+            echo "Request failed with status $status"
+            exit 1
+          fi
