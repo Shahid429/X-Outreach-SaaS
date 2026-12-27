@@ -67,7 +67,7 @@ export async function POST(_: Request, { params }: RouteParams) {
 
   const { data: sourceLeads, error: leadsError } = await admin
     .from("leads")
-    .select("username,x_user_id,display_name,custom_sms,status,failure_reason")
+    .select("*")
     .eq("campaign_id", id)
     .eq("user_id", auth.userId);
 
@@ -86,6 +86,8 @@ export async function POST(_: Request, { params }: RouteParams) {
       custom_sms: lead.custom_sms,
       status: lead.status,
       failure_reason: lead.failure_reason,
+      // Absent until the X Chat migration is applied.
+      ...("chat_type" in lead ? { chat_type: lead.chat_type } : {}),
     }));
 
     const { error: insertLeadsError } = await admin.from("leads").insert(clonedLeads);

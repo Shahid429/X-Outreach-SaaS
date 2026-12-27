@@ -52,10 +52,11 @@ POST /api/leads/import-custom   (custom-message campaigns — exact-header-match
 
   1. auth check, rate-limited (RATE_LIMITS.CSV_IMPORT)
   2. Zod-validated body; rejected above MAX_ROWS (200) with a clear error
-  3. sender = getPrimarySenderAccount(userId)   — returns a refreshed, valid token
+  3. sender = getImportSender(userId, campaignId) — checks the campaign is the user's, then uses its sender; returns a refreshed, valid token
   4. parse csvText (URL heuristic / Papa.parse with or without headers)
   5. for each row (sequentially): resolveLeadByUsername() via xApiFetch (rate-limit aware)
-  6. INSERT INTO leads (status = resolved|failed based on receives_your_dm)
+  6. INSERT INTO leads (status = resolved|failed based on receives_your_dm / receives_your_chat;
+     chat_type is saved when X Chat is on)
 ```
 
 ## 5. Campaign creation → (optional) scheduling → send
@@ -94,7 +95,7 @@ processCampaignJobs(campaignId, userId)   [src/lib/campaign/processor.ts]
     - accessToken = getValidAccessToken(...)  — refreshes if expiring soon
     - render message: template {{username}}/{{display_name}} OR lead.custom_sms
     - sendDm() via xApiFetch (paced/retried around X's rate-limit headers)
-        - 403 → DmBlockedError → messages.status='blocked' immediately, no retry burn
+        - 403 → XSendError("recipient_refused") → messages.status='blocked' immediately, no retry burn
         - 401 → DmUnauthorizedError → forceRefreshAccessToken() once, retry the send
         - other non-ok → generic error, retried up to 3 attempts total
     - on success: INSERT messages(status='sent'), UPDATE jobs(status='sent')

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LocalTime } from "../ui/local-time";
 
 type ActivityEvent = {
   id: string;
@@ -37,25 +38,19 @@ export function ActivityLog({ campaignId }: { campaignId: string }) {
     };
   }, [campaignId]);
 
+  if (isLoading || events.length === 0) return null;
+
   return (
-    <section className="rounded-lg border border-white/10 bg-white/5 p-6">
-      <h2 className="text-lg font-semibold text-white mb-4">Activity Log</h2>
-      {isLoading ? (
-        <p className="text-sm text-gray-400">Loading...</p>
-      ) : events.length === 0 ? (
-        <p className="text-sm text-gray-400">No activity recorded yet.</p>
-      ) : (
-        <ul className="space-y-3">
-          {events.map((event) => (
-            <li key={event.id} className="flex items-start justify-between gap-4 text-sm">
-              <span className="text-gray-300">{event.message}</span>
-              <span className="shrink-0 text-xs text-gray-500">
-                {new Date(event.created_at).toLocaleString()}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section>
+      <h2 className="text-lg font-semibold">Activity</h2>
+      <ul className="mt-3 divide-y border-y">
+        {events.map((event) => (
+          <li key={event.id} className="flex flex-wrap justify-between gap-x-6 gap-y-1 py-3 text-sm">
+            <span>{event.message}</span>
+            <span className="text-mute"><LocalTime value={event.created_at} /></span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

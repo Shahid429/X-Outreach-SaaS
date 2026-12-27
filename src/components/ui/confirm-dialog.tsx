@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useId, useRef } from "react";
+
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
@@ -12,6 +14,7 @@ type ConfirmDialogProps = {
   onCancel: () => void;
 };
 
+// Native <dialog>: focus trapping, Escape and focus restore come from the browser.
 export function ConfirmDialog({
   open,
   title,
@@ -23,40 +26,38 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  if (!open) {
-    return null;
-  }
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!loading) onCancel();
+      }}
+      className="w-[calc(100%-2rem)] max-w-md rounded-lg border bg-white p-6 text-left text-ink backdrop:bg-ink/60"
     >
-      <div className="w-full max-w-sm rounded-lg border border-white/10 bg-neutral-900 p-6 shadow-xl">
-        <h3 className="text-lg font-semibold text-white">{title}</h3>
-        <p className="mt-2 text-sm text-gray-400">{message}</p>
-        <div className="mt-6 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={loading}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-gray-300 hover:bg-white/10 transition disabled:opacity-50"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50 ${
-              danger ? "bg-red-600 hover:bg-red-700" : "bg-orange-500 hover:bg-orange-600"
-            }`}
-          >
-            {loading ? "Working..." : confirmLabel}
-          </button>
-        </div>
+      <h2 id={titleId} className="text-lg font-semibold">
+        {title}
+      </h2>
+      <p className="mt-2 whitespace-normal text-sm leading-6 text-mute">{message}</p>
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} disabled={loading} className="btn-secondary">
+          {cancelLabel}
+        </button>
+        <button type="button" onClick={onConfirm} disabled={loading} className={danger ? "btn-danger" : "btn-primary"}>
+          {loading ? "Working…" : confirmLabel}
+        </button>
       </div>
-    </div>
+    </dialog>
   );
 }

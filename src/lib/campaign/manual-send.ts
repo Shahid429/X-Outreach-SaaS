@@ -108,7 +108,11 @@ export async function manualSendToLead(
     job = { id: insertedJob.id, lead_id: leadId, attempts: insertedJob.attempts ?? 0 };
   }
 
-  await attemptSendForJob(admin, userId, campaign, job);
+  const outcome = await attemptSendForJob(admin, userId, campaign, job, { keepPendingOnHalt: false });
+  if (outcome.status !== "sent") {
+    const error = outcome.status === "halted" ? outcome.error.message : outcome.error;
+    return { ok: false, error, code: "send_failed" };
+  }
 
   return { ok: true };
 }

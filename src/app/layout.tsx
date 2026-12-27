@@ -1,34 +1,20 @@
-import type { Metadata } from "next";
-import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Instrument_Sans } from "next/font/google";
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-space-grotesk",
-});
-
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-ibm-plex-mono",
-});
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
-  title: "BLACKWALL",
-  description:
-    "Beyond the wall. Connect your X account and launch outreach campaigns.",
+  title: { default: "HypeCraft Labs", template: "%s | HypeCraft Labs" },
+  description: "Run X direct message campaigns for people who asked to hear from you.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export const viewport: Viewport = { themeColor: "#0d0f10" };
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${spaceGrotesk.variable} ${ibmPlexMono.variable}`}>
-      <body className="font-[family-name:var(--font-space-grotesk)] antialiased">
-        {children}
-      </body>
+    <html lang="en" className={sans.variable}>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }

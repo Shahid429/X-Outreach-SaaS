@@ -13,11 +13,16 @@ export type StartCampaignResult = {
  * off background sending via processCampaignJobs(). Shared between the
  * immediate POST /start path and the scheduled-campaign cron promoter, so
  * "start now" and "start because schedule_at arrived" can't drift apart.
+ *
+ * `requeueFailed: false` leaves failed/cancelled jobs alone. The cron promoter
+ * uses it because it also continues campaigns that waited out a rate limit, and
+ * retrying a failed lead must stay an explicit user action.
  */
 export async function startCampaignNow(
   campaignId: string,
   userId: string,
   senderAccountId: string,
+  { requeueFailed = true }: { requeueFailed?: boolean } = {},
 ): Promise<StartCampaignResult> {
   const admin = getAdminClient();
   const nowIso = new Date().toISOString();
@@ -71,7 +76,10 @@ export async function startCampaignNow(
     }
 
     const existingJob = existingJobByLeadId.get(leadId);
-    if (existingJob && existingJob.status === "pending") {
+    const leaveAsIs =
+      existingJob?.status === "pending" ||
+      (!requeueFailed && ["failed", "cancelled"].includes(existingJob?.status));
+    if (existingJob && leaveAsIs) {
       jobsSkipped++;
       continue;
     }

@@ -2,24 +2,13 @@ import { getAdminClient } from "../db/admin";
 import { renderTemplate } from "./template";
 import { xApiFetch } from "../x/client";
 import { forceRefreshAccessToken, getValidAccessToken } from "../x/account-store";
-import { getUserSettings } from "../settings/user-settings";
+import { getXChatConfig, hasChatScopes, sendChatMessage, type XChatConfig } from "../x/chat";
+import { toXSendError, XSendError } from "../x/errors";
+import { getDoNotContact, getUserSettings } from "../settings/user-settings";
 import { createLogger } from "../logging/logger";
 import { logActivity } from "./activity-log";
 
 const log = createLogger("processor");
-
-// Thrown when X's API rejects a DM specifically because the recipient can't be
-// messaged (e.g. DMs closed to non-followers) - a permanent, non-retryable outcome,
-// distinct from transient failures (rate limits, 5xx) that are worth retrying.
-class DmBlockedError extends Error {}
-
-// Thrown when the access token itself was rejected - worth a single forced
-// refresh-and-retry before giving up, since the token may have just expired.
-class DmUnauthorizedError extends Error {}
-
-// Thrown when X rate-limited the request and xApiFetch's own retries were
-// exhausted - surfaced with a human-readable message instead of the raw body.
-class DmRateLimitedError extends Error {}
 
 async function sendDm(participantId: string, text: string, accessToken: string) {
   const url = `https://api.x.com/2/dm_conversations/with/${encodeURIComponent(participantId)}/messages`;
@@ -34,16 +23,8 @@ async function sendDm(participantId: string, text: string, accessToken: string) 
 
   if (!response.ok) {
     const body = await response.text();
-    if (response.status === 403) {
-      throw new DmBlockedError(`dm_blocked_403:${body}`);
-    }
-    if (response.status === 401) {
-      throw new DmUnauthorizedError(`dm_unauthorized_401:${body}`);
-    }
-    if (response.status === 429) {
-      throw new DmRateLimitedError("Rate limited by X. Try again in a few minutes.");
-    }
-    throw new Error(`dm_send_failed_${response.status}:${body}`);
+    log.warn("X rejected a DM", { status: response.status, body });
+    throw toXSendError(response.status, body, response.headers);
   }
 
   const payload = (await response.json()) as {
@@ -54,6 +35,49 @@ async function sendDm(participantId: string, text: string, accessToken: string) 
     dmEventId: payload.data?.dm_event_id ?? null,
     conversationId: payload.data?.dm_conversation_id ?? null,
   };
+}
+
+type Delivery = {
+  recipientId: string;
+  text: string;
+  /** Last known answer from X; may be out of date or missing. */
+  recipientUsesChat: boolean;
+  sender: { xUserId: string; scopes: string[] };
+  chatConfig: XChatConfig | null;
+};
+
+/**
+ * Sends over encrypted X Chat or a legacy DM. Which one a person can receive
+ * changes when they (or X) upgrade their account, so X's refusal is what
+ * decides: if it says the other channel is needed, that one is used.
+ */
+async function deliver({ recipientId, text, recipientUsesChat, sender, chatConfig }: Delivery, accessToken: string) {
+  const viaDm = () => sendDm(recipientId, text, accessToken);
+  const viaChat = async () => {
+    if (!hasChatScopes(sender.scopes)) {
+      throw new XSendError("missing_scopes", "This account needs to be reconnected before it can send encrypted messages.");
+    }
+    const sent = await sendChatMessage({
+      config: chatConfig!,
+      senderId: sender.xUserId,
+      recipientId,
+      text,
+      accessToken,
+    });
+    return { dmEventId: sent.eventId, conversationId: sent.conversationId };
+  };
+
+  if (!chatConfig) return viaDm();
+
+  const [first, second, switchOn] = recipientUsesChat
+    ? ([viaChat, viaDm, "recipient_no_chat"] as const)
+    : ([viaDm, viaChat, "chat_required"] as const);
+  try {
+    return await first();
+  } catch (err) {
+    if (!(err instanceof XSendError) || err.kind !== switchOn) throw err;
+    return second();
+  }
 }
 
 type ProcessorCampaign = {
@@ -70,15 +94,22 @@ type ProcessorJob = {
   attempts: number;
 };
 
+export type SendOutcome =
+  | { status: "sent" }
+  | { status: "failed"; error: string }
+  /** A sender-side problem that would fail every other lead too. */
+  | { status: "halted"; error: XSendError };
+
 /**
  * Attempts exactly one send for one job - no automatic retry loop. Used both by
  * the campaign-wide processing loop below and by the manual send/retry routes
  * (src/lib/campaign/manual-send.ts), so there is one single-attempt-send code
  * path instead of it being duplicated per caller.
  *
- * On any failure other than DmBlockedError, the job is finalized as "failed"
- * immediately (no requeue) - retrying a failed lead is now an explicit manual
- * action, not something the processor does on its own.
+ * A failure that concerns this lead is final (no requeue) - retrying a failed
+ * lead is an explicit manual action. A sender-side failure (rate limit, credits,
+ * revoked access) never reached the lead, so with `keepPendingOnHalt` the job
+ * goes back to "pending" for whenever the campaign continues.
  */
 export async function attemptSendForJob(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- admin client is intentionally <any>-typed, see src/lib/db/admin.ts
@@ -86,37 +117,49 @@ export async function attemptSendForJob(
   userId: string,
   campaign: ProcessorCampaign,
   job: ProcessorJob,
-): Promise<void> {
+  { keepPendingOnHalt }: { keepPendingOnHalt: boolean },
+): Promise<SendOutcome> {
+  const finishJob = async (status: "failed" | "cancelled", error: string): Promise<SendOutcome> => {
+    await admin.from("jobs").update({ status, error, updated_at: new Date().toISOString() }).eq("id", job.id);
+    return { status: "failed", error };
+  };
+
   try {
-    const [{ data: lead }, { data: senderAccount }] = await Promise.all([
+    const chatConfig = getXChatConfig();
+    const [{ data: lead, error: leadError }, { data: senderAccount }] = await Promise.all([
       admin
         .from("leads")
-        .select("id,username,display_name,x_user_id,custom_sms")
+        // chat_type is only needed, and its migration only required, once X Chat is on.
+        .select(`id,username,display_name,x_user_id,custom_sms${chatConfig ? ",chat_type" : ""}`)
         .eq("id", job.lead_id)
         .maybeSingle(),
       admin
         .from("x_accounts")
-        .select("id")
+        .select("id,x_user_id,scopes")
         .eq("id", campaign.sender_account_id)
         .eq("user_id", userId)
         .eq("is_active", true)
         .maybeSingle(),
     ]);
 
-    if (!lead || !senderAccount) {
-      await admin
-        .from("jobs")
-        .update({ status: "failed", error: "missing_dependencies", updated_at: new Date().toISOString() })
-        .eq("id", job.id);
-      return;
+    if (leadError) {
+      log.error("Couldn't read lead", { leadId: job.lead_id, error: leadError.message });
+      throw new XSendError("app_problem", "HypeCraft Labs couldn't read its lead list. Check that the latest database migration is applied, then resume.");
+    }
+    if (!lead) {
+      return finishJob("failed", "This lead no longer exists.");
+    }
+    if (!senderAccount) {
+      throw new XSendError("unauthorized", "The sending X account is disconnected. Reconnect it, then resume.");
+    }
+    if (!lead.x_user_id) {
+      return finishJob("failed", "This username wasn't found on X.");
     }
 
-    if (!lead.x_user_id) {
-      await admin
-        .from("jobs")
-        .update({ status: "failed", error: "lead_not_resolved", updated_at: new Date().toISOString() })
-        .eq("id", job.id);
-      return;
+    // Checked right before sending so an opt-out also stops a running campaign.
+    // Throws if the list can't be read: never message someone we can't rule out.
+    if ((await getDoNotContact(userId)).has(lead.username.toLowerCase())) {
+      return finishJob("cancelled", "On your do-not-contact list.");
     }
 
     // Duplicate check — never send the same campaign DM to the same lead twice
@@ -134,16 +177,12 @@ export async function attemptSendForJob(
         .from("jobs")
         .update({ status: "sent", updated_at: new Date().toISOString() })
         .eq("id", job.id);
-      return;
+      return { status: "sent" };
     }
 
     const accessToken = await getValidAccessToken(senderAccount.id, userId);
     if (!accessToken) {
-      await admin
-        .from("jobs")
-        .update({ status: "failed", error: "sender_account_unauthorized", updated_at: new Date().toISOString() })
-        .eq("id", job.id);
-      return;
+      throw new XSendError("unauthorized", "This X account's access has expired. Reconnect it, then resume.");
     }
 
     // Use custom_sms if campaign is custom_message type, otherwise use template
@@ -155,19 +194,22 @@ export async function attemptSendForJob(
         });
 
     if (!messageText) {
-      await admin
-        .from("jobs")
-        .update({ status: "failed", error: "no_message_text", updated_at: new Date().toISOString() })
-        .eq("id", job.id);
-      return;
+      return finishJob("failed", "This lead has no message text.");
     }
 
     log.info("Sending DM", { campaignId: campaign.id, username: lead.username, xUserId: lead.x_user_id });
+    const delivery: Delivery = {
+      recipientId: lead.x_user_id,
+      text: messageText,
+      recipientUsesChat: lead.chat_type === "encrypted",
+      sender: { xUserId: senderAccount.x_user_id, scopes: senderAccount.scopes ?? [] },
+      chatConfig,
+    };
     let dm;
     try {
-      dm = await sendDm(lead.x_user_id, messageText, accessToken);
+      dm = await deliver(delivery, accessToken);
     } catch (sendErr) {
-      if (!(sendErr instanceof DmUnauthorizedError)) {
+      if (!(sendErr instanceof XSendError) || sendErr.kind !== "unauthorized") {
         throw sendErr;
       }
       // Token may have just been revoked/rotated - force a refresh and retry once.
@@ -175,7 +217,7 @@ export async function attemptSendForJob(
       if (!refreshedToken) {
         throw sendErr;
       }
-      dm = await sendDm(lead.x_user_id, messageText, refreshedToken);
+      dm = await deliver(delivery, refreshedToken);
     }
     log.info("DM sent", { campaignId: campaign.id, username: lead.username, dmEventId: dm.dmEventId });
 
@@ -194,20 +236,29 @@ export async function attemptSendForJob(
       .from("jobs")
       .update({ status: "sent", attempts: (job.attempts ?? 0) + 1, updated_at: new Date().toISOString() })
       .eq("id", job.id);
+
+    return { status: "sent" };
   } catch (err) {
     const attempts = (job.attempts ?? 0) + 1;
-    const isBlocked = err instanceof DmBlockedError;
-    const errorMessage = err instanceof DmRateLimitedError
-      ? err.message
-      : err instanceof Error
-        ? err.message
-        : "unknown_error";
+    const sendError = err instanceof XSendError ? err : null;
+    const halted = sendError?.scope === "sender";
+    const errorMessage = sendError?.message ?? "Something went wrong while sending. Try again.";
 
-    log.error("Failed DM for lead", { campaignId: campaign.id, leadId: job.lead_id, attempts, errorMessage });
+    log.error("Failed DM for lead", {
+      campaignId: campaign.id,
+      leadId: job.lead_id,
+      attempts,
+      error: err instanceof Error ? err.message : "unknown_error",
+    });
 
-    // Single attempt only - any failure (rate-limited, blocked, or otherwise) is
-    // terminal here. The user retries manually via the retry endpoint instead of
-    // the processor silently requeuing it.
+    if (sendError && halted && keepPendingOnHalt) {
+      await admin
+        .from("jobs")
+        .update({ status: "pending", updated_at: new Date().toISOString() })
+        .eq("id", job.id);
+      return { status: "halted", error: sendError };
+    }
+
     await admin
       .from("jobs")
       .update({ status: "failed", attempts, error: errorMessage, updated_at: new Date().toISOString() })
@@ -218,9 +269,39 @@ export async function attemptSendForJob(
       lead_id: job.lead_id,
       sender_account_id: campaign.sender_account_id,
       user_id: userId,
-      status: isBlocked ? "blocked" : "failed",
+      status: sendError?.kind === "recipient_refused" ? "blocked" : "failed",
       error: errorMessage,
     });
+
+    return { status: "failed", error: errorMessage };
+  }
+}
+
+/**
+ * Stops a running campaign after a sender-side failure, leaving unsent jobs
+ * pending. A rate limit puts it back to "queued" for when X's window reopens
+ * (the cron promoter picks it up); anything else needs the user, so it pauses.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see attemptSendForJob
+async function haltCampaign(admin: any, userId: string, campaignId: string, error: XSendError): Promise<void> {
+  const update = error.retryAt
+    ? { status: "queued", schedule_at: error.retryAt.toISOString() }
+    : { status: "paused" };
+
+  const { data } = await admin
+    .from("campaigns")
+    .update({ ...update, updated_at: new Date().toISOString() })
+    .eq("id", campaignId)
+    .eq("user_id", userId)
+    .eq("status", "running") // don't override a pause/stop the user made meanwhile
+    .select("id");
+
+  if (!data || data.length === 0) return;
+
+  if (error.retryAt) {
+    await logActivity(userId, campaignId, "campaign_scheduled", `${error.message} Sending continues when the limit resets.`);
+  } else {
+    await logActivity(userId, campaignId, "campaign_paused", `Paused: ${error.message}`);
   }
 }
 
@@ -285,7 +366,12 @@ export async function processCampaignJobs(campaignId: string, userId: string): P
       continue;
     }
 
-    await attemptSendForJob(admin, userId, campaign, job);
+    const outcome = await attemptSendForJob(admin, userId, campaign, job, { keepPendingOnHalt: true });
+    if (outcome.status === "halted") {
+      log.warn("Campaign halted", { campaignId, reason: outcome.error.kind });
+      await haltCampaign(admin, userId, campaignId, outcome.error);
+      break;
+    }
 
     // Delay between sends — per-campaign override, falling back to the user's
     // global pacing default (~1 DM/sec).

@@ -45,7 +45,9 @@ export function buildXAuthorizeUrl(params: {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", params.clientId);
   url.searchParams.set("redirect_uri", params.redirectUri);
-  url.searchParams.set("scope", "users.read tweet.read dm.write offline.access");
+  // dm.read is required by X Chat: without it X never shares conversation keys
+  // with the app. HypeCraft Labs doesn't read or store incoming messages.
+  url.searchParams.set("scope", "users.read tweet.read dm.read dm.write offline.access");
   url.searchParams.set("state", params.state);
   url.searchParams.set("code_challenge", params.codeChallenge);
   url.searchParams.set("code_challenge_method", "S256");

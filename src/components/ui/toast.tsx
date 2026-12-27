@@ -19,9 +19,9 @@ type ToastContextValue = {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const VARIANT_STYLES: Record<ToastVariant, string> = {
-  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
-  error: "border-red-500/30 bg-red-500/10 text-red-200",
-  info: "border-sky-500/30 bg-sky-500/10 text-sky-200",
+  success: "border-l-lime",
+  error: "border-l-[#ff7a70]",
+  info: "border-l-bone",
 };
 
 let nextId = 1;
@@ -54,12 +54,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 w-full max-w-sm">
+      <div className="fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:left-auto sm:right-6 sm:w-96">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            role="status"
-            className={`rounded-lg border px-4 py-3 text-sm shadow-lg backdrop-blur ${VARIANT_STYLES[toast.variant]}`}
+            role={toast.variant === "error" ? "alert" : "status"}
+            className={`rounded-md border-l-4 bg-ink px-4 py-3 text-sm text-bone shadow-lg ${VARIANT_STYLES[toast.variant]}`}
           >
             {toast.message}
           </div>

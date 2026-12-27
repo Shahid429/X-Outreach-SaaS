@@ -40,29 +40,30 @@ export function UnlockForm({ next }: UnlockFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="w-full">
-      <input
-        type="password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="Password"
-        autoFocus
-        required
-        className="w-full rounded-lg border border-white/10 bg-white/5 px-4 py-4 text-lg text-white placeholder:text-gray-500 focus:border-orange-500 focus:outline-none"
-      />
-
-      <button
-        type="submit"
-        disabled={loading || !password}
-        className="mt-4 inline-flex w-full items-center justify-center rounded-lg bg-orange-500 px-6 py-4 text-lg font-semibold text-white transition hover:bg-orange-600 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {loading ? "Checking..." : "Unlock"}
-      </button>
-
+    <form onSubmit={handleSubmit}>
+      <label htmlFor="workspace-password" className="text-sm font-medium">
+        Password
+      </label>
+      <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+        <input
+          id="workspace-password"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          autoFocus
+          required
+          aria-describedby={error ? "unlock-error" : undefined}
+          className="h-12 w-full rounded-md border border-white/25 bg-ink-raised px-4 text-base text-bone focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+        />
+        <button type="submit" disabled={loading || !password} className="btn-primary h-12 px-6 text-base">
+          {loading ? "Checking…" : "Unlock"}
+        </button>
+      </div>
       {error ? (
-        <div className="mt-6 rounded-lg border border-orange-300/30 bg-orange-500/10 px-4 py-3 text-sm text-orange-100">
+        <p id="unlock-error" role="alert" className="mt-4 border-l-4 border-[#ff7a70] bg-ink-raised px-4 py-3 text-sm">
           {error}
-        </div>
+        </p>
       ) : null}
     </form>
   );

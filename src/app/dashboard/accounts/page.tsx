@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sidebar } from "../../../components/layout/sidebar";
-import { TopNav } from "../../../components/layout/top-nav";
 import { SectionHeader } from "../../../components/dashboard/section-header";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { EmptyState, LoadingRows } from "../../../components/ui/empty-state";
+import { Notice } from "../../../components/ui/notice";
 import { useToast } from "../../../components/ui/toast";
 
 type XAccount = {
@@ -17,29 +17,18 @@ type XAccount = {
   is_active: boolean;
   token_status: "valid" | "expiring" | "expired" | "unknown" | "disconnected";
   campaign_count: number;
+  /** Connected before X Chat support, so it can't send encrypted messages yet. */
+  needs_reconnect: boolean;
 };
 
-function TokenStatusBadge({ status }: { status: XAccount["token_status"] }) {
-  const styles: Record<XAccount["token_status"], string> = {
-    valid: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-    expiring: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-    expired: "bg-red-500/20 text-red-300 border-red-500/30",
-    unknown: "bg-slate-500/20 text-slate-300 border-slate-500/30",
-    disconnected: "bg-gray-700/40 text-gray-400 border-gray-600/40",
-  };
-  const labels: Record<XAccount["token_status"], string> = {
-    valid: "Connected",
-    expiring: "Expiring soon",
-    expired: "Expired",
-    unknown: "Unknown",
-    disconnected: "Disconnected",
-  };
-  return (
-    <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${styles[status]}`}>
-      {labels[status]}
-    </span>
-  );
-}
+const TOKEN_STATUS: Record<XAccount["token_status"], { label: string; style: string }> = {
+  valid: { label: "Connected", style: "bg-good/10 text-good" },
+  // Access tokens last about two hours and are renewed automatically before each send.
+  expiring: { label: "Connected", style: "bg-good/10 text-good" },
+  expired: { label: "Renews on next send", style: "bg-ink/5 text-mute" },
+  unknown: { label: "Unknown", style: "bg-ink/5 text-mute" },
+  disconnected: { label: "Disconnected", style: "bg-bad/10 text-bad" },
+};
 
 export default function AccountsPage() {
   const toast = useToast();
@@ -89,124 +78,78 @@ export default function AccountsPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-black">
-      <Sidebar />
+    <div className="space-y-8">
+      <SectionHeader
+        title="X accounts"
+        description="Campaigns send from the accounts you connect here."
+        action={<a href="/api/x/auth/start" className="btn-primary">Connect account</a>}
+      />
 
-      <main className="ml-64 flex-1 flex flex-col">
-        <TopNav />
+      {error && <Notice tone="error">{error}</Notice>}
+      {accounts.some((account) => account.needs_reconnect) && (
+        <Notice tone="warning">
+          X is moving conversations to encrypted X Chat. Reconnect the marked accounts so they can keep messaging
+          people who have switched. When X asks, sign in as the account you&apos;re reconnecting.
+        </Notice>
+      )}
 
-        <div className="mt-20 flex-1 overflow-auto">
-          <div className="p-8">
-            <div className="flex items-center justify-between">
-              <SectionHeader
-                title="X Accounts"
-                description="Connect and manage your X accounts"
-              />
-              <a
-                href="/api/x/auth/start"
-                className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-2 font-medium text-white hover:from-orange-600 hover:to-orange-700 transition"
-              >
-                Connect account
-              </a>
-            </div>
-
-            {error && (
-              <div className="mt-8 rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-red-300">
-                {error}
-              </div>
-            )}
-
-            {isLoading ? (
-              <div className="mt-8 text-center text-gray-400">Loading accounts...</div>
-            ) : accounts.length === 0 ? (
-              <div className="mt-8 rounded-lg border border-white/10 bg-white/5 p-8 text-center">
-                <p className="text-gray-400 mb-4">No X accounts connected yet</p>
-                <a
-                  href="/api/x/auth/start"
-                  className="inline-block rounded-lg border border-orange-500 px-4 py-2 text-orange-500 hover:bg-orange-500/10 transition"
-                >
-                  Connect your first account
-                </a>
-              </div>
-            ) : (
-              <div className="mt-8 overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="border-b border-white/10">
-                    <tr>
-                      <th className="px-6 py-3 text-left font-semibold text-gray-300">Account</th>
-                      <th className="px-6 py-3 text-left font-semibold text-gray-300">Status</th>
-                      <th className="px-6 py-3 text-center font-semibold text-gray-300">Campaigns</th>
-                      <th className="px-6 py-3 text-left font-semibold text-gray-300">Connected</th>
-                      <th className="px-6 py-3 text-right font-semibold text-gray-300">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {accounts.map((account) => (
-                      <tr key={account.id} className="hover:bg-white/5 transition">
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            {account.profile_image ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={account.profile_image}
-                                alt=""
-                                className="h-8 w-8 rounded-full"
-                              />
-                            ) : (
-                              <div className="h-8 w-8 rounded-full bg-white/10" />
-                            )}
-                            <div>
-                              <p className="font-medium text-white">@{account.username}</p>
-                              {account.display_name && (
-                                <p className="text-xs text-gray-500">{account.display_name}</p>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <TokenStatusBadge status={account.token_status} />
-                        </td>
-                        <td className="px-6 py-4 text-center text-gray-400">{account.campaign_count}</td>
-                        <td className="px-6 py-4 text-gray-400">
-                          {new Date(account.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          {account.is_active ? (
-                            <button
-                              onClick={() => setPendingDisconnect(account)}
-                              disabled={disconnectingId === account.id}
-                              className="rounded px-3 py-1 bg-red-600/20 text-red-400 border border-red-600/30 text-xs font-medium hover:bg-red-600/30 transition disabled:opacity-50"
-                            >
-                              {disconnectingId === account.id ? "Disconnecting..." : "Disconnect"}
-                            </button>
-                          ) : (
-                            <a
-                              href="/api/x/auth/start"
-                              className="rounded px-3 py-1 bg-orange-600/20 text-orange-300 border border-orange-600/30 text-xs font-medium hover:bg-orange-600/30 transition"
-                              title="Reconnecting will find and reactivate this same X account"
-                            >
-                              Reconnect
-                            </a>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      </main>
+      {isLoading ? (
+        <LoadingRows rows={2} label="Loading accounts" />
+      ) : accounts.length === 0 ? (
+        !error && (
+          <EmptyState
+            title="No X accounts connected"
+            description="Connect the account you want to send from. X will ask you to approve reading your profile, and reading and sending messages."
+            action={<a href="/api/x/auth/start" className="btn-primary">Connect account</a>}
+          />
+        )
+      ) : (
+        <ul className="panel divide-y">
+          {accounts.map((account) => {
+            const status = account.needs_reconnect
+              ? { label: "Reconnect for X Chat", style: "bg-warn/10 text-warn" }
+              : TOKEN_STATUS[account.token_status];
+            return (
+              <li key={account.id} className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
+                <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+                  {account.profile_image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={account.profile_image} alt="" className="h-10 w-10 rounded-full" />
+                  ) : (
+                    <span className="h-10 w-10 rounded-full bg-line" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{account.display_name ?? account.username}</p>
+                    <p className="truncate text-sm text-mute">@{account.username}</p>
+                  </div>
+                </div>
+                <span className={`rounded px-2 py-0.5 text-[13px] font-medium ${status.style}`}>{status.label}</span>
+                <span className="text-sm text-mute">
+                  {account.campaign_count === 1 ? "1 campaign" : `${account.campaign_count} campaigns`}
+                </span>
+                {(account.needs_reconnect || !account.is_active) && (
+                  <a href="/api/x/auth/start" className="btn-secondary btn-sm">Reconnect</a>
+                )}
+                {account.is_active && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDisconnect(account)}
+                    disabled={disconnectingId === account.id}
+                    className="btn-secondary btn-sm"
+                  >
+                    Disconnect
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
       <ConfirmDialog
         open={pendingDisconnect !== null}
-        title="Disconnect account?"
-        message={
-          pendingDisconnect
-            ? `Disconnect @${pendingDisconnect.username}? Campaigns using it as a sender will need a new sender account before they can send again. Its send history is kept.`
-            : ""
-        }
+        title={`Disconnect @${pendingDisconnect?.username ?? ""}?`}
+        message="Campaigns that send from this account will stop sending until you choose another one. Message history is kept."
         confirmLabel="Disconnect"
         danger
         loading={disconnectingId !== null}

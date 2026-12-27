@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS leads (
   custom_sms text,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'resolved', 'failed')),
   failure_reason text,
+  -- How X Chat reaches this person; NULL when X wasn't asked
+  chat_type text CHECK (chat_type IN ('encrypted', 'unencrypted', 'none')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 

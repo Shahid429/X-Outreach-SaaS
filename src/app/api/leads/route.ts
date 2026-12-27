@@ -1,6 +1,6 @@
 import { getXAuthContext } from "../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../lib/db/admin";
-import { getPrimarySenderAccount } from "../../../lib/x/account-store";
+import { getImportSender, resolutionFields } from "../../../lib/leads/import";
 import { resolveLeadByUsername } from "../../../lib/leads/resolve";
 import { RATE_LIMITS, rateLimitResponse } from "../../../lib/security/rate-limit";
 import { createLeadSchema } from "../../../lib/validation/leads";
@@ -50,30 +50,19 @@ export async function POST(request: Request) {
   const body = parsed.data;
   const username = body.username.replace(/^@/, "").trim();
 
-  const sender = await getPrimarySenderAccount(auth.userId);
-  if (!sender) {
-    return apiError("No X account connected. Connect one first.", 400, "no_sender_account");
-  }
+  const importSender = await getImportSender(auth.userId);
+  if (!importSender.ok) return importSender.response;
+  const { sender, includeChat } = importSender;
 
   const admin = getAdminClient();
-  const resolution = await resolveLeadByUsername(username, sender.accessToken);
+  const resolution = await resolveLeadByUsername(username, sender.accessToken, { includeChat });
 
   const insertPayload: Record<string, unknown> = {
     user_id: auth.userId,
     username,
     display_name: body.displayName ?? username,
-    status: "pending",
+    ...resolutionFields(resolution, includeChat),
   };
-
-  if (resolution.ok) {
-    insertPayload.x_user_id = resolution.data.xUserId;
-    insertPayload.display_name = resolution.data.displayName;
-    insertPayload.status = resolution.data.receivesYourDm ? "resolved" : "failed";
-    insertPayload.failure_reason = resolution.data.receivesYourDm ? null : "recipient_not_dm_reachable";
-  } else {
-    insertPayload.status = "failed";
-    insertPayload.failure_reason = resolution.error;
-  }
 
   const { data, error } = await admin
     .from("leads")

@@ -21,7 +21,7 @@ There are now two independent layers, checked in this order:
 ## X OAuth 2.0 flow
 
 Unchanged in shape from before:
-1. `GET /api/x/auth/start` generates `state` + PKCE verifier/challenge (S256), stores them in short-lived httpOnly cookies, redirects to X's authorize endpoint with scopes `users.read tweet.read dm.write offline.access` (`dm.read` was removed along with reply tracking).
+1. `GET /api/x/auth/start` generates `state` + PKCE verifier/challenge (S256), stores them in short-lived httpOnly cookies, redirects to X's authorize endpoint with scopes `users.read tweet.read dm.read dm.write offline.access` (`dm.read` is required by X Chat; accounts connected before it was added show "Reconnect for X Chat").
 2. `GET /api/x/callback` validates `state`, exchanges the code, fetches the profile, upserts `users`/`x_accounts` (now also recording `token_expires_at` from the token response's `expires_in`), signs the `x_session` cookie (7-day TTL).
 3. `getXAuthContext()` decodes+verifies the cookie on every request.
 
@@ -30,7 +30,7 @@ Both OAuth routes are now IP-rate-limited (`RATE_LIMITS.OAUTH`).
 ## Token refresh (new — previously a documented gap)
 
 `src/lib/x/account-store.ts`:
-- `getValidAccessToken(accountId, userId)` / `getPrimarySenderAccount(userId)` check `token_expires_at` and proactively refresh (with a 60s margin) before returning a token, re-encrypting and persisting the new access/refresh token pair.
+- `getValidAccessToken(accountId, userId)` / `getSenderAccount(userId, accountId?)` check `token_expires_at` and proactively refresh (with a 60s margin) before returning a token, re-encrypting and persisting the new access/refresh token pair.
 - `forceRefreshAccessToken(accountId, userId)` bypasses the expiry check — used by the sender (`processor.ts`) to recover once from an unexpected 401 mid-send.
 - If the refresh token itself is rejected (revoked/invalid), the account is marked `is_active=false` rather than retried forever — surfaced in the Accounts page as "Disconnected" / a non-`valid` token status.
 

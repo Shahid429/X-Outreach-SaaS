@@ -89,7 +89,6 @@ export async function POST(_: Request, { params }: RouteParams) {
     log.error("Lead fetch error", { campaignId, error: leadsError });
     return Response.json({
       error: "Failed to fetch leads",
-      details: leadsError.message
     }, { status: 500 });
   }
 

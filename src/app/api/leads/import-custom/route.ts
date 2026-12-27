@@ -2,7 +2,7 @@ import Papa from "papaparse";
 import { getXAuthContext } from "../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../lib/db/admin";
 import { resolveLeadByUsername } from "../../../../lib/leads/resolve";
-import { getPrimarySenderAccount } from "../../../../lib/x/account-store";
+import { getImportSender, resolutionFields } from "../../../../lib/leads/import";
 import { RATE_LIMITS, rateLimitResponse } from "../../../../lib/security/rate-limit";
 import { importCustomLeadsSchema } from "../../../../lib/validation/leads";
 import { apiError, UNAUTHORIZED, validationErrorResponse } from "../../../../lib/http/api-error";
@@ -24,16 +24,15 @@ export async function POST(request: Request) {
   );
   if (rateLimited) return rateLimited;
 
-  const sender = await getPrimarySenderAccount(auth.userId);
-  if (!sender) {
-    return apiError("No X account connected. Connect one first.", 400, "no_sender_account");
-  }
-
   const parsedBody = importCustomLeadsSchema.safeParse(await request.json());
   if (!parsedBody.success) {
     return validationErrorResponse(parsedBody.error);
   }
   const body = parsedBody.data;
+
+  const importSender = await getImportSender(auth.userId, body.campaignId);
+  if (!importSender.ok) return importSender.response;
+  const { sender, includeChat } = importSender;
 
   // Parse CSV
   const parsed = Papa.parse(body.csvText.trim(), { header: true, skipEmptyLines: true });
@@ -89,7 +88,7 @@ export async function POST(request: Request) {
     }
 
     // Resolve username to x_user_id
-    const resolution = await resolveLeadByUsername(username, sender.accessToken);
+    const resolution = await resolveLeadByUsername(username, sender.accessToken, { includeChat });
     const payload: Record<string, unknown> = {
       user_id: auth.userId,
       username,
@@ -102,15 +101,7 @@ export async function POST(request: Request) {
       payload.campaign_id = body.campaignId;
     }
 
-    if (resolution.ok) {
-      payload.x_user_id = resolution.data.xUserId;
-      payload.display_name = resolution.data.displayName;
-      payload.status = resolution.data.receivesYourDm ? "resolved" : "failed";
-      payload.failure_reason = resolution.data.receivesYourDm ? null : "recipient_not_dm_reachable";
-    } else {
-      payload.status = "failed";
-      payload.failure_reason = resolution.error;
-    }
+    Object.assign(payload, resolutionFields(resolution, includeChat));
 
     const { data, error } = await admin.from("leads").insert(payload).select("*").single();
     if (!error && data) {

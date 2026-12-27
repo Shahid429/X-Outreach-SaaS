@@ -10,26 +10,26 @@ export async function GET() {
 
   const admin = getAdminClient();
 
-  const [accounts, campaigns, leads, jobs, messages] = await Promise.all([
-    admin.from("x_accounts").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
-    admin.from("campaigns").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
-    admin.from("leads").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
-    admin.from("jobs").select("id", { count: "exact", head: true }).eq("user_id", auth.userId),
-    admin
-      .from("messages")
-      .select("id,status", { count: "exact" })
-      .eq("user_id", auth.userId)
-      .limit(10000),
-  ]);
+  const count = (table: string) =>
+    admin.from(table).select("id", { count: "exact", head: true }).eq("user_id", auth.userId);
 
-  const messageRows = (messages.data ?? []) as Array<{ status: string }>;
+  const [accounts, campaigns, leads, jobs, sent, failed, blocked] = await Promise.all([
+    count("x_accounts"),
+    count("campaigns"),
+    count("leads"),
+    count("jobs"),
+    count("messages").eq("status", "sent"),
+    count("messages").eq("status", "failed"),
+    count("messages").eq("status", "blocked"),
+  ]);
 
   return Response.json({
     connectedAccounts: accounts.count ?? 0,
     campaigns: campaigns.count ?? 0,
     leads: leads.count ?? 0,
     jobs: jobs.count ?? 0,
-    messagesSent: messageRows.filter((m) => m.status === "sent").length,
-    messagesFailed: messageRows.filter((m) => m.status === "failed").length,
+    messagesSent: sent.count ?? 0,
+    messagesFailed: failed.count ?? 0,
+    messagesBlocked: blocked.count ?? 0,
   });
 }

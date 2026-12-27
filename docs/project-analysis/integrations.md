@@ -25,14 +25,23 @@ This replaces the old flat 1.2s sleep as the *pacing* mechanism for retries/back
 
 ### Scopes
 
-`users.read tweet.read dm.write offline.access` — `dm.read` was removed; reply tracking (its only consumer) no longer exists.
+`users.read tweet.read dm.read dm.write offline.access` — `dm.read` is needed by X Chat; the app does not read incoming messages.
 
 ### Error handling
 
 Unchanged: raw X API error bodies flow into `leads.failure_reason`/`messages.error`/`jobs.error` and are shown in the UI. `sendDm` now distinguishes:
-- **403** → `DmBlockedError` → `messages.status='blocked'` immediately, no retries burned.
+- **403** → `XSendError("recipient_refused")` → `messages.status='blocked'` immediately, no retries burned.
 - **401** → `DmUnauthorizedError` → one forced token refresh + retry before failing.
 - anything else non-ok → generic error, retried up to 3 attempts (existing behavior).
+
+### Encrypted X Chat
+
+`src/lib/x/chat.ts`, using the "connected app" model. Per message:
+1. Fetch both people's public keys. No sender keys, or this app missing from the sender's connected apps, pauses the campaign. No recipient keys falls back to a legacy DM.
+2. Reuse the conversation's key if X returns a copy this app can open. Otherwise create a new one (`POST /2/chat/conversations/{id}/keys`).
+3. Encrypt and send (`POST /2/chat/conversations/{id}/messages`). If X reports changed keys, recover and resend once.
+
+Setup steps are in the [README](../../README.md#encrypted-x-chat).
 
 ### Token refresh — now implemented (previously a documented gap)
 

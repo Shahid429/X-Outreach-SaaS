@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { leadStatusLabel, leadStatusStyle } from "../../lib/campaign/status-labels";
+import { LocalTime } from "../ui/local-time";
+import { Notice } from "../ui/notice";
+import { StatusBadge } from "../ui/status-badge";
+
+const VISIBLE = 10;
 
 type MessageRecord = {
   id: string;
@@ -20,11 +24,9 @@ type MessageHistoryProps = {
 
 export function MessageHistory({ campaignId }: MessageHistoryProps) {
   const [messages, setMessages] = useState<MessageRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchMessageHistory = useCallback(async () => {
-    setIsLoading(true);
     setError(null);
 
     try {
@@ -38,8 +40,6 @@ export function MessageHistory({ campaignId }: MessageHistoryProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load message history");
       setMessages([]);
-    } finally {
-      setIsLoading(false);
     }
   }, [campaignId]);
 
@@ -49,93 +49,34 @@ export function MessageHistory({ campaignId }: MessageHistoryProps) {
     return () => clearInterval(interval);
   }, [fetchMessageHistory]);
 
-  if (messages.length === 0 && !isLoading) {
-    return (
-      <section className="space-y-6">
-        <h2 className="text-lg font-semibold text-white">Message History</h2>
-        <div className="rounded-lg border border-white/10 bg-white/5 p-8 text-center">
-          <p className="text-sm text-gray-400">No messages sent yet</p>
-        </div>
-      </section>
-    );
-  }
+  // Nothing sent yet: the leads table above already says so.
+  if (messages.length === 0 && !error) return null;
 
   return (
-    <section className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-white">Message History</h2>
-        <button
-          onClick={fetchMessageHistory}
-          disabled={isLoading}
-          className="text-xs text-gray-400 hover:text-white disabled:opacity-50 transition"
-        >
-          {isLoading ? "Loading..." : "Refresh"}
-        </button>
+    <section>
+      <h2 className="text-lg font-semibold">Latest messages</h2>
+      <div className="mt-3">
+        {error ? (
+          <Notice tone="error">{error}</Notice>
+        ) : (
+          <ul className="panel divide-y">
+            {messages.slice(0, VISIBLE).map((msg) => (
+              <li key={msg.id} className="px-5 py-4">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="font-semibold">@{msg.lead_username}</span>
+                  <StatusBadge kind="lead" status={msg.status} />
+                  {msg.sent_at && <span className="ml-auto text-mute"><LocalTime value={msg.sent_at} /></span>}
+                </div>
+                <p className="mt-2 line-clamp-3 max-w-2xl whitespace-pre-wrap text-sm leading-6 text-mute">{msg.message_content}</p>
+                {msg.error && <p className="mt-2 text-sm text-bad">{msg.error}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {messages.length > VISIBLE && (
+          <p className="mt-3 text-[13px] text-mute">Showing the latest {VISIBLE} of {messages.length}. Export the campaign to see all of them.</p>
+        )}
       </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-4">
-          <p className="text-sm text-red-300">{error}</p>
-        </div>
-      )}
-
-      <div className="space-y-4">
-        {messages.slice(0, 10).map((msg) => (
-          <div
-            key={msg.id}
-            className="rounded-lg border border-white/10 bg-white/5 p-6 hover:bg-white/10 transition"
-          >
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <p className="text-sm font-medium text-orange-400">
-                  To: @{msg.lead_username}
-                </p>
-                <p className="text-xs text-gray-400">{msg.lead_display_name}</p>
-              </div>
-              <span
-                className={`inline-flex px-3 py-1 rounded-full text-xs font-medium border ${leadStatusStyle(msg.status)}`}
-              >
-                {leadStatusLabel(msg.status)}
-              </span>
-            </div>
-
-            <div className="bg-black/30 rounded-lg p-4 mb-4 border border-white/5">
-              <p className="text-sm text-gray-200 whitespace-pre-wrap">{msg.message_content}</p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 text-xs">
-              <div>
-                <p className="text-gray-400">Sent At</p>
-                <p className="text-white font-medium">
-                  {msg.sent_at
-                    ? new Date(msg.sent_at).toLocaleString()
-                    : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-gray-400">Event ID</p>
-                <p className="text-white font-mono text-xs">
-                  {msg.dm_event_id ? msg.dm_event_id.slice(0, 16) + "..." : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-gray-400">Error</p>
-                <p className="text-red-300 text-xs line-clamp-1">
-                  {msg.error || "—"}
-                </p>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {messages.length > 10 && (
-        <div className="text-center">
-          <p className="text-xs text-gray-400">
-            Showing 10 of {messages.length} messages
-          </p>
-        </div>
-      )}
     </section>
   );
 }

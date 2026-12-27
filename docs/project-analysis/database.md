@@ -25,7 +25,7 @@ Unchanged in shape from the previous version of this document, with these update
 
 ### `conversations` — **removed**
 
-Reply tracking never worked (the table was only ever written to on outbound sends, never inbound replies) and has been removed entirely: the table is dropped, the `dm.read` OAuth scope is no longer requested, and all `has_reply`/`repliesTracked`/reply-rate UI and API fields are gone.
+Reply tracking never worked (the table was only ever written to on outbound sends, never inbound replies) and has been removed entirely: the table is dropped, the `dm.read` OAuth scope was dropped with it (X Chat has since brought the scope back, for key sharing only), and all `has_reply`/`repliesTracked`/reply-rate UI and API fields are gone.
 
 ### `rate_limit_hits` (new)
 

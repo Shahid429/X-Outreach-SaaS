@@ -4,20 +4,15 @@ interface SectionHeaderProps {
   action?: React.ReactNode;
 }
 
-export function SectionHeader({
-  title,
-  description,
-  action,
-}: SectionHeaderProps) {
+/** Page title row. One per page. */
+export function SectionHeader({ title, description, action }: SectionHeaderProps) {
   return (
-    <div className="flex items-start justify-between">
+    <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h2 className="text-2xl font-bold text-white">{title}</h2>
-        {description && (
-          <p className="mt-2 text-gray-400">{description}</p>
-        )}
+        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+        {description && <p className="mt-1.5 text-[15px] text-mute">{description}</p>}
       </div>
-      {action && <div>{action}</div>}
+      {action}
     </div>
   );
 }

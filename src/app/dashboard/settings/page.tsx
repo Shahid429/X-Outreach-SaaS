@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sidebar } from "../../../components/layout/sidebar";
-import { TopNav } from "../../../components/layout/top-nav";
 import { SectionHeader } from "../../../components/dashboard/section-header";
+import { LoadingRows } from "../../../components/ui/empty-state";
+import { Notice } from "../../../components/ui/notice";
 import { useToast } from "../../../components/ui/toast";
 
 type XAccount = {
@@ -16,12 +16,14 @@ type UserSettings = {
   defaultSenderAccountId: string | null;
   sendPacingMs: number;
   defaultScheduleDelayMinutes: number;
+  doNotContact: string[];
 };
 
 export default function SettingsPage() {
   const toast = useToast();
   const [accounts, setAccounts] = useState<XAccount[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [doNotContactText, setDoNotContactText] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +44,7 @@ export default function SettingsPage() {
         const settingsData = await settingsRes.json();
         setAccounts(accountsData.accounts ?? []);
         setSettings(settingsData.settings);
+        setDoNotContactText(settingsData.settings.doNotContact.join("\n"));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load settings");
       } finally {
@@ -60,7 +63,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, doNotContact: doNotContactText.split(/[\s,]+/).filter(Boolean) }),
       });
       if (!res.ok) {
         const body = await res.json();
@@ -69,6 +72,7 @@ export default function SettingsPage() {
       }
       const data = await res.json();
       setSettings(data.settings);
+      setDoNotContactText(data.settings.doNotContact.join("\n"));
       toast.success("Settings saved.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save settings");
@@ -78,100 +82,82 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-black">
-      <Sidebar />
+    <div className="space-y-8">
+      <SectionHeader title="Settings" />
 
-      <main className="ml-64 flex-1 flex flex-col">
-        <TopNav />
+      {error && <Notice tone="error">{error}</Notice>}
 
-        <div className="mt-20 flex-1 overflow-auto">
-          <div className="p-8">
-            <SectionHeader
-              title="Settings"
-              description="Defaults applied when creating and running campaigns"
-            />
-
-            {error && (
-              <div className="mt-8 rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-red-300">
-                {error}
-              </div>
-            )}
-
-            {isLoading || !settings ? (
-              <div className="mt-8 text-center text-gray-400">Loading settings...</div>
-            ) : (
-              <form onSubmit={handleSave} className="mt-8 max-w-xl space-y-6">
-                <div className="rounded-lg border border-white/10 bg-white/5 p-6 space-y-5">
-                  <div>
-                    <label className="block text-sm font-medium text-white">Default sender account</label>
-                    <select
-                      value={settings.defaultSenderAccountId ?? ""}
-                      onChange={(e) =>
-                        setSettings({ ...settings, defaultSenderAccountId: e.target.value || null })
-                      }
-                      className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20"
-                    >
-                      <option value="">No default (use first connected account)</option>
-                      {accounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          @{acc.username} {acc.display_name ? `(${acc.display_name})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1.5 text-xs text-gray-400">
-                      Pre-selected automatically when creating a new campaign.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-white">Send pacing (ms between DMs)</label>
-                    <input
-                      type="number"
-                      min={500}
-                      max={60000}
-                      step={100}
-                      value={settings.sendPacingMs}
-                      onChange={(e) =>
-                        setSettings({ ...settings, sendPacingMs: Number(e.target.value) })
-                      }
-                      className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20"
-                    />
-                    <p className="mt-1.5 text-xs text-gray-400">
-                      How long the sender waits between each DM within a running campaign. Default 1200ms (~1/sec). Range: 500–60000ms.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-white">Default schedule delay (minutes)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={10080}
-                      step={5}
-                      value={settings.defaultScheduleDelayMinutes}
-                      onChange={(e) =>
-                        setSettings({ ...settings, defaultScheduleDelayMinutes: Number(e.target.value) })
-                      }
-                      className="mt-2 w-full rounded-lg border border-white/10 bg-white/5 px-4 py-2.5 text-white outline-none focus:border-orange-500/50 focus:ring-1 focus:ring-orange-500/20"
-                    />
-                    <p className="mt-1.5 text-xs text-gray-400">
-                      When you enable scheduling on a new campaign, its start time is pre-filled to this many minutes from now. Range: 0–10080 (7 days).
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="rounded-lg bg-gradient-to-r from-orange-500 to-orange-600 px-6 py-2 font-medium text-white hover:from-orange-600 hover:to-orange-700 transition disabled:opacity-50"
-                >
-                  {isSaving ? "Saving..." : "Save settings"}
-                </button>
-              </form>
-            )}
+      {isLoading ? (
+        <LoadingRows label="Loading settings" />
+      ) : settings ? (
+        <form onSubmit={handleSave} className="max-w-2xl space-y-8">
+          <div>
+            <label htmlFor="default-sender" className="label">Default X account</label>
+            <select
+              id="default-sender"
+              value={settings.defaultSenderAccountId ?? ""}
+              onChange={(e) => setSettings({ ...settings, defaultSenderAccountId: e.target.value || null })}
+              className="field mt-2"
+            >
+              <option value="">First connected account</option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>@{acc.username}</option>
+              ))}
+            </select>
+            <p className="hint">Selected for you when you create a campaign.</p>
           </div>
-        </div>
-      </main>
+
+          <div className="grid gap-8 sm:grid-cols-2">
+            <div>
+              <label htmlFor="pacing" className="label">Seconds between messages</label>
+              <input
+                id="pacing"
+                type="number"
+                min={0.5}
+                max={60}
+                step={0.1}
+                value={settings.sendPacingMs / 1000}
+                onChange={(e) => setSettings({ ...settings, sendPacingMs: Math.round(Number(e.target.value) * 1000) })}
+                className="field mt-2"
+              />
+              <p className="hint">X accepts 15 messages every 15 minutes per account. Campaigns wait for the next window on their own.</p>
+            </div>
+            <div>
+              <label htmlFor="schedule-delay" className="label">Default start delay, in minutes</label>
+              <input
+                id="schedule-delay"
+                type="number"
+                min={0}
+                max={10080}
+                step={5}
+                value={settings.defaultScheduleDelayMinutes}
+                onChange={(e) => setSettings({ ...settings, defaultScheduleDelayMinutes: Number(e.target.value) })}
+                className="field mt-2"
+              />
+              <p className="hint">Fills in the start time when you schedule a campaign.</p>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="do-not-contact" className="label">Do not contact</label>
+            <textarea
+              id="do-not-contact"
+              rows={6}
+              value={doNotContactText}
+              onChange={(e) => setDoNotContactText(e.target.value)}
+              placeholder={"@username\n@another"}
+              className="field mt-2"
+            />
+            <p className="hint">
+              One username per line. No campaign will message these people, including campaigns already running. Add anyone who asks you to stop.
+            </p>
+          </div>
+
+          <button type="submit" disabled={isSaving} className="btn-primary">
+            {isSaving ? "Saving…" : "Save settings"}
+          </button>
+        </form>
+      ) : null}
     </div>
   );
 }

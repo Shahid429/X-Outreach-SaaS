@@ -54,7 +54,12 @@ export async function getCampaignLeadsWithStatus(
   const leadIds = leads.map((l) => l.id);
 
   const [messagesRes, jobsRes] = await Promise.all([
-    admin.from("messages").select("lead_id,status,sent_at,error").eq("campaign_id", campaignId).in("lead_id", leadIds),
+    admin
+      .from("messages")
+      .select("lead_id,status,sent_at,error")
+      .eq("campaign_id", campaignId)
+      .in("lead_id", leadIds)
+      .order("created_at", { ascending: false }), // latest attempt wins below
     admin.from("jobs").select("lead_id,status,attempts,error").eq("campaign_id", campaignId).in("lead_id", leadIds),
   ]);
 
@@ -72,12 +77,14 @@ export async function getCampaignLeadsWithStatus(
     const message = messageMap.get(lead.id);
     const job = jobMap.get(lead.id);
 
-    // Priority: message status > unresolved > job status > pending
+    // Priority: message status > unresolved > unreachable > job status > pending
     let displayStatus: string;
     if (message) {
       displayStatus = message.status;
     } else if (!lead.x_user_id) {
       displayStatus = "unresolved";
+    } else if (lead.status === "failed") {
+      displayStatus = "blocked"; // found on X, but their messages are closed
     } else if (job) {
       displayStatus = job.status;
     } else {
@@ -99,4 +106,36 @@ export async function getCampaignLeadsWithStatus(
       job_attempts: job?.attempts ?? 0,
     };
   });
+}
+
+export type CampaignStats = { total: number; sent: number; failed: number; blocked: number };
+
+/** Exact lead/message counts for one campaign, counted in Postgres rather than by fetching rows. */
+export async function getCampaignStats(campaignId: string, userId: string): Promise<CampaignStats> {
+  const admin = getAdminClient();
+  const countMessages = (status: string) =>
+    admin
+      .from("messages")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .eq("user_id", userId)
+      .eq("status", status);
+
+  const [leads, sent, failed, blocked] = await Promise.all([
+    admin
+      .from("leads")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .eq("user_id", userId),
+    countMessages("sent"),
+    countMessages("failed"),
+    countMessages("blocked"),
+  ]);
+
+  return {
+    total: leads.count ?? 0,
+    sent: sent.count ?? 0,
+    failed: failed.count ?? 0,
+    blocked: blocked.count ?? 0,
+  };
 }

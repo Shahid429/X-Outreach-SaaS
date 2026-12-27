@@ -51,7 +51,8 @@ export async function GET() {
     for (const row of messagesRes.data ?? []) {
       if (row.status === "sent") {
         sentCounts.set(row.campaign_id, (sentCounts.get(row.campaign_id) ?? 0) + 1);
-      } else if (row.status === "failed") {
+      } else {
+        // failed or blocked: either way it was not delivered
         failedCounts.set(row.campaign_id, (failedCounts.get(row.campaign_id) ?? 0) + 1);
       }
     }
@@ -111,7 +112,7 @@ export async function POST(request: Request) {
       return apiError("Failed to create campaign", 500, "db_error");
     }
 
-    await logActivity(auth.userId, data.id, "campaign_created", `Campaign "${data.name}" created.`);
+    await logActivity(auth.userId, data.id, "campaign_created", `Campaign "${data.name}" created. Sender confirmed everyone on the list opted in.`);
 
     return Response.json({ campaign: data }, { status: 201 });
   } catch (err) {

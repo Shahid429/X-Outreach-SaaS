@@ -220,13 +220,17 @@ export async function getValidAccessToken(accountId: string, userId: string): Pr
   return getValidAccessTokenForRow(data as XAccountTokenRow);
 }
 
-export async function getPrimarySenderAccount(userId: string) {
+/** A connected account ready to call X with: the given one, or the user's first. */
+export async function getSenderAccount(userId: string, accountId?: string | null) {
   const admin = getAdminClient();
-  const { data, error } = await admin
+  let query = admin
     .from("x_accounts")
-    .select("id,x_user_id,username,access_token_enc,refresh_token_enc,token_expires_at")
+    .select("id,x_user_id,username,scopes,access_token_enc,refresh_token_enc,token_expires_at")
     .eq("user_id", userId)
-    .eq("is_active", true)
+    .eq("is_active", true);
+  if (accountId) query = query.eq("id", accountId);
+
+  const { data, error } = await query
     .order("created_at", { ascending: true })
     .limit(1)
     .maybeSingle();
@@ -244,6 +248,7 @@ export async function getPrimarySenderAccount(userId: string) {
     id: data.id,
     xUserId: data.x_user_id,
     username: data.username,
+    scopes: (data.scopes ?? []) as string[],
     accessToken,
   };
 }

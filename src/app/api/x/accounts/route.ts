@@ -1,6 +1,7 @@
 import { getXAuthContext } from "../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../lib/db/admin";
 import { apiError, UNAUTHORIZED } from "../../../../lib/http/api-error";
+import { getXChatConfig, hasChatScopes } from "../../../../lib/x/chat";
 import { createLogger } from "../../../../lib/logging/logger";
 
 const log = createLogger("api/x/accounts");
@@ -22,7 +23,7 @@ export async function GET() {
   const admin = getAdminClient();
   const { data, error } = await admin
     .from("x_accounts")
-    .select("id,x_user_id,username,display_name,profile_image,created_at,is_active,token_expires_at")
+    .select("id,x_user_id,username,display_name,profile_image,created_at,is_active,token_expires_at,scopes")
     .eq("user_id", auth.userId)
     .order("created_at", { ascending: true });
 
@@ -49,8 +50,10 @@ export async function GET() {
     campaignCounts.set(row.sender_account_id, (campaignCounts.get(row.sender_account_id) ?? 0) + 1);
   }
 
-  const result = accounts.map((account) => ({
+  const chatOn = getXChatConfig() !== null;
+  const result = accounts.map(({ scopes, ...account }) => ({
     ...account,
+    needs_reconnect: chatOn && account.is_active && !hasChatScopes(scopes),
     token_status: account.is_active ? tokenStatus(account.token_expires_at) : "disconnected",
     campaign_count: campaignCounts.get(account.id) ?? 0,
   }));

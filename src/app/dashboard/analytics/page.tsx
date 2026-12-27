@@ -10,9 +10,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Sidebar } from "../../../components/layout/sidebar";
-import { TopNav } from "../../../components/layout/top-nav";
 import { SectionHeader } from "../../../components/dashboard/section-header";
+import { LoadingRows } from "../../../components/ui/empty-state";
+import { LocalTime } from "../../../components/ui/local-time";
+import { Notice } from "../../../components/ui/notice";
+import { StatusBadge } from "../../../components/ui/status-badge";
 
 type AnalyticsSummary = {
   connectedAccounts: number;
@@ -21,6 +23,7 @@ type AnalyticsSummary = {
   jobs: number;
   messagesSent: number;
   messagesFailed: number;
+  messagesBlocked: number;
 };
 
 type DayPoint = { date: string; sent: number; failed: number; blocked: number };
@@ -35,14 +38,15 @@ type RecentMessage = {
   error: string | null;
 };
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-white/5 p-4">
-      <p className="text-xs text-gray-400">{label}</p>
-      <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-    </div>
-  );
+function formatDay(date: string) {
+  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
+
+const SERIES = [
+  { key: "sent", label: "Sent", color: "#0d0f10" },
+  { key: "failed", label: "Failed", color: "#b3261e" },
+  { key: "blocked", label: "Blocked", color: "#b87a14" },
+] as const;
 
 export default function AnalyticsPage() {
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
@@ -83,122 +87,94 @@ export default function AnalyticsPage() {
     load();
   }, []);
 
-  const successRate =
-    summary && summary.leads > 0 ? Math.round((summary.messagesSent / summary.leads) * 100) : 0;
+  const attempted = summary ? summary.messagesSent + summary.messagesFailed + summary.messagesBlocked : 0;
+  const deliveryRate = summary && attempted > 0 ? `${Math.round((summary.messagesSent / attempted) * 100)}%` : "None yet";
 
   return (
-    <div className="flex min-h-screen bg-black">
-      <Sidebar />
+    <div className="space-y-10">
+      <SectionHeader title="Analytics" />
 
-      <main className="ml-64 flex-1 flex flex-col">
-        <TopNav />
+      {error && <Notice tone="error">{error}</Notice>}
 
-        <div className="mt-20 flex-1 overflow-auto">
-          <div className="p-8 space-y-8">
-            <SectionHeader
-              title="Analytics"
-              description="Campaign performance and insights"
-            />
-
-            {error && (
-              <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-4 text-red-300">
-                {error}
+      {isLoading ? (
+        <LoadingRows label="Loading analytics" />
+      ) : summary ? (
+        <>
+          <dl className="grid grid-cols-2 gap-y-6 border-y py-6 sm:grid-cols-4">
+            {[
+              ["Delivery rate", deliveryRate],
+              ["Sent", summary.messagesSent],
+              ["Failed", summary.messagesFailed],
+              ["Blocked", summary.messagesBlocked],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-mute">{label}</dt>
+                <dd className="mt-1 text-3xl font-semibold tracking-tight">{value}</dd>
               </div>
-            )}
+            ))}
+          </dl>
 
-            {isLoading ? (
-              <div className="text-center text-gray-400">Loading analytics...</div>
-            ) : (
-              <>
-                <section className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-                  <StatCard label="Connected accounts" value={summary?.connectedAccounts ?? 0} />
-                  <StatCard label="Campaigns" value={summary?.campaigns ?? 0} />
-                  <StatCard label="Leads" value={summary?.leads ?? 0} />
-                  <StatCard label="Messages sent" value={summary?.messagesSent ?? 0} />
-                  <StatCard label="Messages failed" value={summary?.messagesFailed ?? 0} />
-                  <StatCard label="Success rate" value={`${successRate}%`} />
-                </section>
+          <section>
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 className="text-lg font-semibold">Last 30 days</h2>
+              <ul className="flex gap-4 text-[13px] text-mute">
+                {SERIES.map((s) => (
+                  <li key={s.key} className="flex items-center gap-1.5">
+                    <span className="h-0.5 w-4" style={{ background: s.color }} />
+                    {s.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="panel mt-3 h-72 p-4 pl-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={series} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#e0e2da" />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fill: "#5f635d", fontSize: 12 }}
+                    tickFormatter={formatDay}
+                    tickLine={false}
+                    axisLine={{ stroke: "#c4c7bd" }}
+                    minTickGap={32}
+                  />
+                  <YAxis tick={{ fill: "#5f635d", fontSize: 12 }} tickLine={false} axisLine={false} allowDecimals={false} width={44} />
+                  <Tooltip
+                    labelFormatter={(label) => formatDay(String(label))}
+                    contentStyle={{ background: "#fff", border: "1px solid #c4c7bd", borderRadius: 6, fontSize: 13 }}
+                  />
+                  {SERIES.map((s) => (
+                    <Line key={s.key} type="linear" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false} isAnimationActive={false} />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
 
-                <section className="rounded-lg border border-white/10 bg-white/5 p-6">
-                  <h2 className="mb-4 text-lg font-semibold text-white">Sends over the last 30 days</h2>
-                  <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={series}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                        <XAxis
-                          dataKey="date"
-                          tick={{ fill: "#9ca3af", fontSize: 11 }}
-                          tickFormatter={(value: string) => value.slice(5)}
-                          minTickGap={20}
-                        />
-                        <YAxis tick={{ fill: "#9ca3af", fontSize: 11 }} allowDecimals={false} />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: "#0a0a0a",
-                            border: "1px solid rgba(255,255,255,0.1)",
-                            borderRadius: 8,
-                            fontSize: 12,
-                          }}
-                          labelStyle={{ color: "#e5e7eb" }}
-                        />
-                        <Line type="monotone" dataKey="sent" name="Sent" stroke="#34d399" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="failed" name="Failed" stroke="#f87171" strokeWidth={2} dot={false} />
-                        <Line type="monotone" dataKey="blocked" name="Blocked" stroke="#fbbf24" strokeWidth={2} dot={false} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </section>
-
-                <section className="rounded-lg border border-white/10 bg-white/5 overflow-hidden">
-                  <div className="border-b border-white/10 px-6 py-4">
-                    <h2 className="font-semibold text-white">Recent Activity</h2>
-                  </div>
-                  {recent.length === 0 ? (
-                    <div className="p-6 text-center text-gray-400">No messages sent yet</div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-white/10">
-                            <th className="px-6 py-3 text-left font-medium text-gray-300">Campaign</th>
-                            <th className="px-6 py-3 text-left font-medium text-gray-300">Lead</th>
-                            <th className="px-6 py-3 text-left font-medium text-gray-300">Status</th>
-                            <th className="px-6 py-3 text-left font-medium text-gray-300">When</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {recent.map((msg) => (
-                            <tr key={msg.id} className="border-b border-white/5">
-                              <td className="px-6 py-3 text-white">{msg.campaign_name}</td>
-                              <td className="px-6 py-3 text-white">@{msg.lead_username}</td>
-                              <td className="px-6 py-3">
-                                <span
-                                  className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${
-                                    msg.status === "sent"
-                                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                                      : msg.status === "blocked"
-                                        ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                                        : "bg-red-500/20 text-red-300 border-red-500/30"
-                                  }`}
-                                >
-                                  {msg.status}
-                                </span>
-                              </td>
-                              <td className="px-6 py-3 text-xs text-gray-400">
-                                {new Date(msg.sent_at ?? msg.created_at).toLocaleString()}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </section>
-              </>
-            )}
-          </div>
-        </div>
-      </main>
+          {recent.length > 0 && (
+            <section>
+              <h2 className="text-lg font-semibold">Latest messages</h2>
+              <div className="panel relative mt-3 overflow-x-auto">
+                <table className="table-base min-w-[36rem]">
+                  <thead>
+                    <tr><th>Lead</th><th>Campaign</th><th>Status</th><th>When</th></tr>
+                  </thead>
+                  <tbody>
+                    {recent.map((msg) => (
+                      <tr key={msg.id}>
+                        <td className="font-semibold">@{msg.lead_username}</td>
+                        <td className="text-mute">{msg.campaign_name}</td>
+                        <td><StatusBadge kind="lead" status={msg.status} /></td>
+                        <td className="whitespace-nowrap text-mute"><LocalTime value={msg.sent_at ?? msg.created_at} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      ) : null}
     </div>
   );
 }

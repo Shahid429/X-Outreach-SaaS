@@ -31,9 +31,9 @@
 
 ## X (Twitter) integration
 
-- Direct `fetch`/`xApiFetch` calls to `https://api.x.com/2/...` — no SDK.
+- Direct `fetch`/`xApiFetch` calls to `https://api.x.com/2/...`. The one SDK is `@xdevplatform/chat-xdk-server` (WASM, listed in `serverExternalPackages`), used for X Chat encryption only. `juicebox-sdk` is a dev dependency for `npm run setup:x-chat`.
 - OAuth 2.0 Authorization Code + PKCE (S256), with token refresh (`refreshAccessToken` in `src/lib/x/oauth.ts`, orchestrated by `src/lib/x/account-store.ts`).
-- Scopes: `users.read tweet.read dm.write offline.access` (`dm.read` was removed along with reply tracking).
+- Scopes: `users.read tweet.read dm.read dm.write offline.access` (`dm.read` is there for X Chat only).
 - `src/lib/x/client.ts` (`xApiFetch`) paces requests around X's rate-limit headers and retries 429/5xx with backoff; used everywhere except the one-time-use OAuth code exchange (documented in-line as an intentional exception).
 
 ## Removed since the previous version of this document

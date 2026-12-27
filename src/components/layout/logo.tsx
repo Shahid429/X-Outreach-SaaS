@@ -1,9 +1,20 @@
-export function Logo() {
+import Image from "next/image";
+
+type LogoProps = {
+  /** Which background the logo sits on. */
+  on?: "ink" | "light";
+  className?: string;
+};
+
+export function Logo({ on = "ink", className = "h-8 w-auto" }: LogoProps) {
   return (
-    <div className="flex items-center justify-center gap-1">
-      <span className="text-xl font-bold text-white">BLACK</span>
-      <span className="h-6 w-1 bg-orange-500" />
-      <span className="text-xl font-bold text-white">WALL</span>
-    </div>
+    <Image
+      src={`/brand/lockup-on-${on}.png`}
+      alt="HypeCraft Labs"
+      width={560}
+      height={119}
+      priority
+      className={className}
+    />
   );
 }

@@ -1,46 +1,24 @@
 import type { Config } from "tailwindcss";
 
+// HypeCraft Labs palette. Ink, bone and lime come straight from the logo
+// artwork; lime is reserved for the primary action and live state.
 const config: Config = {
-  darkMode: ["class"],
-  content: ["./src/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}"],
+  content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
-        primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
-        },
-        secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
-        },
-        muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
-        },
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
-        },
+        ink: { DEFAULT: "#0d0f10", raised: "#1c1f20" },
+        bone: "#f5f4ef",
+        page: "#f4f5f1",
+        lime: { DEFAULT: "#d4f84a", hover: "#c6ec35" },
+        mute: "#5f635d",
+        line: { DEFAULT: "#e0e2da", strong: "#c4c7bd" },
+        good: "#1b7342",
+        warn: "#855400",
+        bad: "#b3261e",
       },
-      boxShadow: {
-        glow: "0 0 0 1px hsl(var(--border)), 0 24px 80px rgba(0, 0, 0, 0.24)",
-      },
-      backgroundImage: {
-        "grid-fine":
-          "linear-gradient(to right, rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.05) 1px, transparent 1px)",
-      },
-      backgroundSize: {
-        "grid-fine": "42px 42px",
+      fontFamily: {
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
       },
     },
   },

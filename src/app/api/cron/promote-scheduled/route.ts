@@ -14,10 +14,10 @@ type PromotionResult = {
 };
 
 /**
- * Triggered on a schedule by Vercel Cron (see vercel.json) via a GET request
- * carrying `Authorization: Bearer $CRON_SECRET` (Vercel adds this header
- * automatically for cron-triggered requests when CRON_SECRET is set).
- * Promotes any "queued" campaign whose schedule_at has arrived to "running".
+ * Called every few minutes by .github/workflows/promote-scheduled.yml with
+ * `Authorization: Bearer $CRON_SECRET`. Promotes any "queued" campaign whose
+ * schedule_at has arrived to "running" - both campaigns the user scheduled and
+ * campaigns waiting for X's rate-limit window to reopen.
  */
 export async function GET(request: Request) {
   const providedSecret = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
 
   if (error) {
     log.error("Failed to query due campaigns", { error: error.message });
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: "Failed to query due campaigns" }, { status: 500 });
   }
 
   const results: PromotionResult[] = [];
@@ -55,6 +55,7 @@ export async function GET(request: Request) {
         campaign.id,
         campaign.user_id,
         campaign.sender_account_id,
+        { requeueFailed: false },
       );
       results.push({ campaignId: campaign.id, jobsCreated, jobsSkipped });
     } catch (err) {

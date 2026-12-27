@@ -1,6 +1,6 @@
-# X Outreach SaaS (BLACKWALL)
+# HypeCraft Labs
 
-Multi-tenant outreach platform for connecting user-authorized X (Twitter) accounts, importing leads, running DM campaigns (shared template or per-lead custom message), and tracking delivery through the official X API.
+Multi-tenant workspace for connecting user-authorized X (Twitter) accounts, importing leads, running DM campaigns (shared template or per-lead custom message), and tracking delivery through the official X API.
 
 > For a deeper architectural/behavioral tour aimed at future contributors (and AI coding agents), see [CLAUDE.md](CLAUDE.md).
 
@@ -37,10 +37,27 @@ See [.env.example](.env.example). All are required unless noted:
 | `X_API_KEY` / `X_API_SECRET` / `X_BEARER_TOKEN` | Present for completeness; not currently read by any code path |
 | `APP_SESSION_SECRET` | Signs the session cookie. Generate with `openssl rand -hex 32`. Must differ from `TOKEN_ENCRYPTION_KEY`. |
 | `TOKEN_ENCRYPTION_KEY` | AES-256-GCM key for encrypting stored X access/refresh tokens. Generate with `openssl rand -hex 32`. |
-| `CRON_SECRET` | Shared secret Vercel Cron sends as `Authorization: Bearer …` to `/api/cron/promote-scheduled`. |
+| `CRON_SECRET` | Shared secret the scheduling workflow sends as `Authorization: Bearer …` to `/api/cron/promote-scheduled`. |
+| `X_CHAT_APP_ID` / `X_CHAT_OWNER_USER_ID` / `X_CHAT_OWNER_KEY_VERSION` / `X_CHAT_OWNER_PRIVATE_KEYS` | Optional, all four together. Turn on encrypted X Chat (see [Encrypted X Chat](#encrypted-x-chat)). |
 | `APP_PASSWORD` | Shared password gating the entire app (see [App Password Gate](#app-password-gate) below). |
 
 `APP_SESSION_SECRET` and `TOKEN_ENCRYPTION_KEY` have no fallback — the app throws a clear startup error if either is missing, rather than silently deriving one secret from another.
+
+## Encrypted X Chat
+
+Without this setup the app sends legacy DMs only. X moves 1:1 chats to encrypted X Chat from 1 January 2027 when both people have it set up, and legacy DMs don't reach those chats.
+
+The app acts as an X "connected app": it signs and encrypts with one key pair belonging to the X account that owns your X app. Your users' keys and passcodes are never requested or stored.
+
+1. Apply `supabase/migrations/20261227_add_x_chat.sql` to your database. Do this first: with X Chat on, campaigns pause if the column is missing.
+2. In the X app, open Chat with the account that owns your X app and create a passcode, if it doesn't have one.
+3. Connect (or reconnect) that account on the X accounts page.
+4. In your own terminal, run `npm run setup:x-chat -- <that account's username>`. It asks for your numeric app ID and the passcode, then writes four `X_CHAT_` values to `.env.local`. X locks the keys after too many wrong passcodes.
+5. Add the same four values to your hosting environment and redeploy. Treat `X_CHAT_OWNER_PRIVATE_KEYS` like a password.
+6. Reconnect every other account marked "Reconnect for X Chat". Each sending account also needs its own X Chat passcode created in the X app.
+7. Send a test campaign between two accounts you own.
+
+X only allows encrypted messages to people who follow the sending account or have chatted with it. Message requests to strangers are for X Enterprise apps.
 
 ## App Password Gate
 
@@ -59,7 +76,7 @@ The whole app (every page and API route except `/unlock`, `/api/unlock`, and the
 
 ## Features
 
-- **X account connection** — OAuth 2.0 Authorization Code Flow with PKCE (`users.read tweet.read dm.write offline.access`). Multiple accounts per user. Access tokens auto-refresh before expiry (and once, on an unexpected 401), re-encrypting and persisting the new token.
+- **X account connection** — OAuth 2.0 Authorization Code Flow with PKCE (`users.read tweet.read dm.read dm.write offline.access`). Multiple accounts per user. Access tokens auto-refresh before expiry (and once, on an unexpected 401), re-encrypting and persisting the new token.
 - **Account management** (`/dashboard/accounts`) — list connected accounts with token status (valid/expiring/expired/disconnected) and campaign count; disconnect an account (soft-disconnects: deactivates + scrubs stored credentials, but keeps message/job history intact for campaigns that used it).
 - **Lead import** — CSV paste, either plain username/URL lists (template campaigns) or `username,custom_SMS` pairs (custom-message campaigns, 500 char cap per message). Each row is resolved against the X API (username → user ID, DM-reachability) before being marked usable.
 - **Campaigns** — template (`{{username}}`/`{{display_name}}`) or per-lead custom message. Optional scheduling: set a future start time and the campaign sits in `queued` until the `/api/cron/promote-scheduled` trigger (every 5 minutes, see [Deployment](#deployment-vercel)) promotes it to `running`. Optional per-campaign delay between messages (overrides the account-wide pacing setting for that one campaign).

@@ -1,6 +1,7 @@
 import { getXAuthContext } from "../../../../../lib/auth/x-auth-context";
 import { getAdminClient } from "../../../../../lib/db/admin";
 import { UNAUTHORIZED } from "../../../../../lib/http/api-error";
+import { renderTemplate } from "../../../../../lib/campaign/template";
 
 export async function GET(
   request: Request,
@@ -18,7 +19,7 @@ export async function GET(
     // Verify campaign belongs to user
     const { data: campaign, error: campaignError } = await admin
       .from("campaigns")
-      .select("id,message_template")
+      .select("id,campaign_type,message_template")
       .eq("id", id)
       .eq("user_id", auth.userId)
       .single();
@@ -32,7 +33,7 @@ export async function GET(
       .from("messages")
       .select("id,lead_id,status,sent_at,error,dm_event_id")
       .eq("campaign_id", id)
-      .order("sent_at", { ascending: false })
+      .order("created_at", { ascending: false })
       .limit(250);
 
     if (messagesError) {
@@ -50,7 +51,7 @@ export async function GET(
     const leadIds = [...new Set(messages.map((m) => m.lead_id))];
     const { data: leads, error: leadsError } = await admin
       .from("leads")
-      .select("id,username,display_name")
+      .select("id,username,display_name,custom_sms")
       .in("id", leadIds);
 
     if (leadsError) {
@@ -72,7 +73,10 @@ export async function GET(
         id: msg.id,
         lead_username: lead?.username || "unknown",
         lead_display_name: lead?.display_name || lead?.username || "Unknown",
-        message_content: campaign.message_template,
+        message_content:
+          campaign.campaign_type === "custom_message"
+            ? (lead?.custom_sms ?? "")
+            : renderTemplate(campaign.message_template, { username: lead?.username, display_name: lead?.display_name }),
         status: msg.status,
         sent_at: msg.sent_at,
         error: msg.error,

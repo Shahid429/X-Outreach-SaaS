@@ -4,6 +4,9 @@ import { getUserSettings, saveUserSettings, type UserSettings } from "../../../l
 import { RATE_LIMITS, rateLimitResponse } from "../../../lib/security/rate-limit";
 import { updateSettingsSchema } from "../../../lib/validation/settings";
 import { apiError, UNAUTHORIZED, validationErrorResponse } from "../../../lib/http/api-error";
+import { createLogger } from "../../../lib/logging/logger";
+
+const log = createLogger("api/settings");
 
 export async function GET() {
   const auth = await getXAuthContext();
@@ -50,7 +53,12 @@ export async function PATCH(request: Request) {
 
   const current = await getUserSettings(auth.userId);
   const updated: UserSettings = { ...current, ...body };
-  await saveUserSettings(auth.userId, updated);
+  try {
+    await saveUserSettings(auth.userId, updated);
+  } catch (err) {
+    log.error("Save failed", { error: err instanceof Error ? err.message : "unknown_error" });
+    return apiError("Settings weren't saved. Try again.", 500, "db_error");
+  }
 
   return Response.json({ settings: updated });
 }

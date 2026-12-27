@@ -17,6 +17,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!unlock|api/unlock|api/cron|_next/static|_next/image|favicon.ico).*)",
+    // Brand images and icons stay public so the unlock page can show the logo.
+    "/((?!unlock|api/unlock|api/cron|_next/static|_next/image|favicon.ico|brand/|icon.png|apple-icon.png|opengraph-image.png).*)",
   ],
 };

@@ -3,82 +3,105 @@
 @tailwind utilities;
 
 :root {
-  --background: 0 0% 0%;
-  --foreground: 0 0% 100%;
-  --accent: 16 100% 50%;
-  --accent-dark: 16 100% 45%;
-  --muted: 0 0% 35%;
-  --muted-foreground: 0 0% 75%;
-  --card: 0 0% 8%;
-  --card-foreground: 0 0% 100%;
-  --border: 0 0% 15%;
-  --input: 0 0% 12%;
-  --ring: 16 100% 50%;
-  --destructive: 0 84% 60%;
-  --success: 120 84% 48%;
+  color-scheme: light;
 }
 
-* {
-  border-color: hsl(var(--border));
-}
+@layer base {
+  * {
+    @apply border-line;
+  }
 
-html {
-  scroll-behavior: smooth;
-}
+  body {
+    @apply bg-page text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: #000000;
-  color: hsl(var(--foreground));
-  font-feature-settings: "ss01" 1, "ss02" 1, "cv01" 1;
-}
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 
-::selection {
-  background: hsl(var(--accent) / 0.3);
-  color: white;
-}
+  :focus-visible {
+    outline: 2px solid theme("colors.ink.DEFAULT");
+    outline-offset: 2px;
+  }
 
-.bg-grid {
-  background-image: linear-gradient(
-      to right,
-      rgba(255, 255, 255, 0.03) 1px,
-      transparent 1px
-    ),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 42px 42px;
+  .on-ink :focus-visible {
+    outline-color: theme("colors.lime.DEFAULT");
+  }
+
+  ::selection {
+    background: theme("colors.lime.DEFAULT");
+    color: theme("colors.ink.DEFAULT");
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: theme("colors.ink.DEFAULT");
+  }
 }
 
 @layer components {
+  .btn {
+    @apply inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
   .btn-primary {
-    @apply px-5 py-3 rounded-lg font-semibold text-sm bg-orange-500 text-white hover:bg-orange-600 active:scale-95 transition-all duration-200;
+    @apply btn bg-lime text-ink hover:bg-lime-hover;
   }
-
   .btn-secondary {
-    @apply px-5 py-3 rounded-lg font-semibold text-sm border border-white/15 bg-white/5 text-white hover:bg-white/10 transition-all duration-200;
+    @apply btn border border-line-strong bg-white text-ink hover:bg-page;
+  }
+  .btn-quiet {
+    @apply btn text-mute hover:bg-ink/5 hover:text-ink;
+  }
+  .btn-danger {
+    @apply btn bg-bad text-white hover:bg-bad/90;
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-[13px];
+  }
+  .btn-icon {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-mute transition-colors hover:bg-ink/5 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  .card {
-    @apply rounded-lg border border-white/10 bg-white/5 backdrop-blur-sm;
+  .panel {
+    @apply rounded-lg border bg-white;
+  }
+  .link {
+    @apply font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink;
   }
 
-  .stat-card {
-    @apply rounded-lg border border-white/10 bg-white/5 p-6 backdrop-blur-sm hover:bg-white/10 transition-all duration-200;
+  .label {
+    @apply block text-sm font-semibold text-ink;
+  }
+  .hint {
+    @apply mt-1.5 text-[13px] leading-5 text-mute;
+  }
+  .field {
+    @apply w-full rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink placeholder:text-mute/70 focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink disabled:opacity-60;
   }
 
-  .badge-success {
-    @apply inline-flex px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-medium border border-emerald-500/30;
+  .table-base {
+    @apply w-full text-left text-sm;
   }
-
-  .badge-warning {
-    @apply inline-flex px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-medium border border-amber-500/30;
+  .table-base th {
+    @apply whitespace-nowrap border-b px-4 py-3 text-[13px] font-medium text-mute;
   }
-
-  .badge-error {
-    @apply inline-flex px-3 py-1 rounded-full bg-red-500/20 text-red-300 text-xs font-medium border border-red-500/30;
+  .table-base td {
+    @apply border-b px-4 py-3 align-middle;
   }
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+}
 
-  .badge-neutral {
-    @apply inline-flex px-3 py-1 rounded-full bg-gray-500/20 text-gray-300 text-xs font-medium border border-gray-500/30;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

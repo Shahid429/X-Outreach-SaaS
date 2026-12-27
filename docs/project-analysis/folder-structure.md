@@ -4,8 +4,9 @@
 
 ```
 d:\campaign
+├── scripts/setup-x-chat.mjs     # One-time X Chat key setup, run by the app owner
 ├── .env.example                 # Template for required env vars (see authentication.md)
-├── vercel.json                  # Vercel Cron config for scheduled-campaign promotion
+├── vercel.json                  # Empty; scheduling runs from .github/workflows/promote-scheduled.yml
 ├── next.config.ts               # Next.js config (typedRoutes only)
 ├── eslint.config.mjs            # Flat ESLint config (next/core-web-vitals + next/typescript)
 ├── tailwind.config.ts           # Tailwind theme tokens (CSS-variable driven)
@@ -29,7 +30,7 @@ d:\campaign
 │
 ├── src/
 │   ├── app/
-│   │   ├── layout.tsx                         # Root HTML shell, fonts, metadata ("BLACKWALL" branding)
+│   │   ├── layout.tsx                         # Root HTML shell, fonts, metadata (HypeCraft Labs)
 │   │   ├── page.tsx                           # "/" — redirects to /login
 │   │   ├── globals.css
 │   │   ├── login/page.tsx                     # Login screen (X OAuth button only)
@@ -48,7 +49,7 @@ d:\campaign
 │   │       ├── auth/me/route.ts
 │   │       ├── health/route.ts
 │   │       ├── analytics/{route.ts,timeseries/route.ts}
-│   │       ├── cron/promote-scheduled/route.ts    # Vercel Cron target; CRON_SECRET-gated
+│   │       ├── cron/promote-scheduled/route.ts    # Called by GitHub Actions; CRON_SECRET-gated
 │   │       ├── settings/route.ts
 │   │       ├── x/{accounts/{route.ts,[id]/route.ts},auth/start,callback,logout}/route.ts
 │   │       ├── leads/{route.ts,[id]/route.ts,import/route.ts,import-custom/route.ts}
@@ -65,10 +66,12 @@ d:\campaign
 │   │
 │   ├── components/
 │   │   ├── login-form.tsx
-│   │   ├── layout/{sidebar,top-nav,logo}.tsx
+│   │   ├── layout/{app-shell,auth-frame,logo}.tsx
+│   │   ├── ui/                                  # Badge, notice, dialog, toast, delivery bar, empty/loading states
 │   │   ├── dashboard/section-header.tsx
 │   │   └── campaigns/
 │   │       ├── create-campaign-form.tsx        # Includes optional "schedule for later" field
+│   │       ├── campaign-actions.tsx            # All lifecycle buttons, shared by list and detail
 │   │       └── message-history.tsx
 │   │
 │   ├── lib/
@@ -83,11 +86,14 @@ d:\campaign
 │   │   ├── validation/{campaigns,leads,settings}.ts   # Zod schemas
 │   │   ├── settings/user-settings.ts           # Per-user settings (jsonb) get/save
 │   │   ├── x/
+│   │   │   ├── chat.ts                         # Encrypted X Chat sending
 │   │   │   ├── oauth.ts                        # Authorize URL, code exchange, token refresh
 │   │   │   ├── session.ts                      # Signed session cookie encode/decode
 │   │   │   ├── account-store.ts                # User/account upsert, token refresh orchestration
+│   │   │   ├── errors.ts                       # Classifies X send errors (recipient vs. sender)
 │   │   │   └── client.ts                       # xApiFetch: rate-limit-aware X API fetch wrapper
 │   │   ├── leads/resolve.ts                    # Username → X user ID lookup
+│   │   ├── leads/import.ts                     # Which account to look leads up with; lead columns from X's answer
 │   │   └── campaign/
 │   │       ├── processor.ts                    # The DM-sending job loop (the only sender)
 │   │       ├── lifecycle.ts                    # startCampaignNow(): shared by /start and the cron promoter

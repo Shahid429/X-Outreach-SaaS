@@ -8,4 +8,9 @@ export const updateSettingsSchema = z.object({
     .min(0)
     .max(10_080, "defaultScheduleDelayMinutes must be at most 10080 (7 days)")
     .optional(),
+  doNotContact: z
+    .array(z.string().trim().transform((name) => name.replace(/^@/, "").toLowerCase()))
+    .max(10_000, "The do-not-contact list can hold up to 10000 usernames")
+    .transform((names) => [...new Set(names.filter(Boolean))])
+    .optional(),
 });

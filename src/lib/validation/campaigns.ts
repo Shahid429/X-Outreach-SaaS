@@ -21,6 +21,11 @@ export const createCampaignSchema = z.object({
   senderAccountId: z.string().uuid().nullable().optional(),
   scheduleAt: z.string().datetime().nullable().optional(),
   sendDelayMs: sendDelayMsSchema.nullable().optional(),
+  // X requires explicit consent before automated DMs, so a campaign can't be
+  // created without the sender vouching for its list.
+  recipientsOptedIn: z.literal(true, {
+    errorMap: () => ({ message: "confirm that everyone on the list agreed to receive messages" }),
+  }),
 });
 
 export const updateCampaignSchema = z.object({
